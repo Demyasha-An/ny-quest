@@ -13,12 +13,14 @@ const root = document.getElementById('app');
 if (!root) throw new Error('Не найден контейнер #app');
 
 const params = new URLSearchParams(location.search);
+const start = params.get('start');
 const mode = resolveMode(params, readInitData(window), __DEV__);
 
 // __DEV__ — признак отладочной сборки: в боевой эти ветки вырезаются вместе с адаптерами.
 if (__DEV__ && mode === 'dev-local') {
   // Отладочная сборка: состояние в памяти, награды — заглушки.
-  mount(root, createDevAdapter({ content: raw as Content }));
+  // ?start=YYYY-MM-DD показывает игру до даты старта.
+  mount(root, createDevAdapter({ content: raw as Content, ...(start ? { startDate: start } : {}) }));
 } else if (__DEV__ && mode === 'dev-server') {
   // Отладочная сборка: настоящий сервер, нужен DEV_MODE=1 на сервере.
   mount(root, createServerDevAdapter(createApiClient(), params.get('devId') ?? 'local'));

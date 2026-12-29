@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Баннер Mini App</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a1030; }
+  svg { display: block; width: 100vw; height: 100vh; }
+  text { font-family: 'Segoe UI', 'Trebuchet MS', Arial, sans-serif; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Спаси Новый год — новогодний квест с подарками">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a1030"/>
+      <stop offset="0.55" stop-color="#1b2a6b"/>
+      <stop offset="1" stop-color="#3b2f7a"/>
+    </linearGradient>
+    <radialGradient id="moonGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff3c4" stop-opacity="0.85"/>
+      <stop offset="0.35" stop-color="#ffe9a8" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffcf6b" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#ffcf6b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f7ff"/>
+      <stop offset="1" stop-color="#c3cff3"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="720" fill="url(#sky)"/>
+
+  <g fill="#ffffff">
+    <circle cx="60" cy="60" r="1.5" opacity=".8"/><circle cx="130" cy="140" r="1" opacity=".6"/>
+    <circle cx="210" cy="50" r="2" opacity=".9"/><circle cx="300" cy="120" r="1.2" opacity=".7"/>
+    <circle cx="380" cy="70" r="1.5" opacity=".8"/><circle cx="450" cy="170" r="1" opacity=".5"/>
+    <circle cx="520" cy="40" r="1.8" opacity=".9"/><circle cx="600" cy="230" r="1.2" opacity=".5"/>
+    <circle cx="690" cy="52" r="1.5" opacity=".8"/><circle cx="760" cy="210" r="1" opacity=".6"/>
+    <circle cx="840" cy="40" r="2" opacity=".9"/><circle cx="920" cy="100" r="1.2" opacity=".7"/>
+    <circle cx="1000" cy="50" r="1.5" opacity=".8"/><circle cx="1180" cy="60" r="1.2" opacity=".7"/>
+    <circle cx="1230" cy="170" r="1.5" opacity=".8"/><circle cx="90" cy="230" r="1.2" opacity=".6"/>
+    <circle cx="250" cy="220" r="1" opacity=".5"/><circle cx="330" cy="280" r="1.5" opacity=".7"/>
+    <circle cx="480" cy="250" r="1.2" opacity=".6"/><circle cx="780" cy="260" r="1.5" opacity=".7"/>
+    <circle cx="880" cy="250" r="1" opacity=".5"/><circle cx="960" cy="210" r="1.2" opacity=".6"/>
+    <circle cx="1150" cy="250" r="1" opacity=".6"/><circle cx="1210" cy="320" r="1.2" opacity=".5"/>
+    <circle cx="40" cy="330" r="1" opacity=".5"/><circle cx="170" cy="310" r="1.5" opacity=".6"/>
+    <circle cx="1040" cy="300" r="1.5" opacity=".6"/><circle cx="560" cy="200" r="1.2" opacity=".5"/>
+  </g>
+
+  <circle cx="1090" cy="120" r="130" fill="url(#moonGlow)"/>
+  <circle cx="1090" cy="120" r="44" fill="#fff3c4"/>
+
+  <path d="M0 520 Q 200 430 420 500 T 860 480 T 1280 500 V720 H0 Z" fill="#18225a"/>
+
+  <g>
+    <circle cx="135" cy="510" r="70" fill="url(#warm)"/>
+    <rect x="80" y="470" width="110" height="100" fill="#262d66"/>
+    <polygon points="70,470 135,410 200,470" fill="#7a1f2b"/>
+    <rect x="100" y="495" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="150" y="495" width="22" height="26" fill="#ffcf6b"/>
+
+    <circle cx="275" cy="500" r="90" fill="url(#warm)"/>
+    <rect x="300" y="395" width="16" height="45" fill="#3a2a4a"/>
+    <rect x="210" y="450" width="130" height="120" fill="#2c3472"/>
+    <polygon points="200,450 275,380 350,450" fill="#2a3a8a"/>
+    <rect x="228" y="475" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="270" y="475" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="312" y="475" width="22" height="26" fill="#ffcf6b"/>
+
+    <circle cx="410" cy="520" r="60" fill="url(#warm)"/>
+    <rect x="360" y="485" width="100" height="85" fill="#232a5c"/>
+    <polygon points="350,485 410,430 470,485" fill="#7a1f2b"/>
+    <rect x="378" y="505" width="20" height="22" fill="#ffcf6b"/>
+    <rect x="420" y="505" width="20" height="22" fill="#ffcf6b"/>
+
+    <circle cx="990" cy="515" r="75" fill="url(#warm)"/>
+    <rect x="930" y="475" width="120" height="95" fill="#2c3472"/>
+    <polygon points="920,475 990,410 1060,475" fill="#7a1f2b"/>
+    <rect x="950" y="498" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="1005" y="498" width="22" height="26" fill="#ffcf6b"/>
+
+    <circle cx="1140" cy="505" r="95" fill="url(#warm)"/>
+    <rect x="1070" y="455" width="140" height="115" fill="#262d66"/>
+    <polygon points="1060,455 1140,385 1220,455" fill="#2a3a8a"/>
+    <rect x="1090" y="480" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="1132" y="480" width="22" height="26" fill="#ffcf6b"/>
+    <rect x="1174" y="480" width="22" height="26" fill="#ffcf6b"/>
+  </g>
+
+  <g>
+    <rect x="580" y="320" width="120" height="270" fill="#2f3778"/>
+    <rect x="580" y="320" width="26" height="270" fill="#28306b"/>
+    <polygon points="566,320 640,216 714,320" fill="#7a1f2b"/>
+    <rect x="636" y="190" width="8" height="30" fill="#d9b45a"/>
+    <circle cx="640" cy="186" r="7" fill="#ffd98a" filter="url(#glow)"/>
+    <circle cx="640" cy="376" r="42" fill="#fff7dc" stroke="#d9b45a" stroke-width="6"/>
+    <g stroke="#2a2f66" stroke-linecap="round">
+      <line x1="640" y1="342" x2="640" y2="350" stroke-width="3"/>
+      <line x1="674" y1="376" x2="666" y2="376" stroke-width="3"/>
+      <line x1="640" y1="410" x2="640" y2="402" stroke-width="3"/>
+      <line x1="606" y1="376" x2="614" y2="376" stroke-width="3"/>
+      <line x1="640" y1="376" x2="640" y2="346" stroke-width="4"/>
+      <line x1="640" y1="376" x2="624" y2="358" stroke-width="5"/>
+    </g>
+    <rect x="625" y="445" width="30" height="50" rx="15" fill="#ffcf6b"/>
+    <rect x="618" y="530" width="44" height="60" rx="4" fill="#3a2a4a"/>
+  </g>
+
+  <g>
+    <rect x="808" y="560" width="24" height="30" fill="#6b4a2f"/>
+    <polygon points="740,566 820,436 900,566" fill="#1f7a4d"/>
+    <polygon points="755,476 820,366 885,476" fill="#23905a"/>
+    <polygon points="770,396 820,306 870,396" fill="#2aa868"/>
+    <polygon points="820,267 824.7,278.5 837.1,279.4 827.6,287.5 830.6,299.6 820,293 809.4,299.6 812.4,287.5 802.9,279.4 815.3,278.5" fill="#ffd98a" filter="url(#glow)"/>
+    <circle cx="800" cy="526" r="7" fill="#ffcf6b"/>
+    <circle cx="842" cy="506" r="6" fill="#e5484d"/>
+    <circle cx="790" cy="446" r="6" fill="#ffffff"/>
+    <circle cx="850" cy="436" r="7" fill="#ffcf6b"/>
+    <circle cx="815" cy="406" r="6" fill="#e5484d"/>
+    <circle cx="836" cy="366" r="5" fill="#ffffff"/>
+    <circle cx="806" cy="346" r="5" fill="#ffcf6b"/>
+    <rect x="905" y="540" width="46" height="38" rx="4" fill="#e5484d"/>
+    <rect x="924" y="540" width="8" height="38" fill="#ffd98a"/>
+    <rect x="905" y="555" width="46" height="7" fill="#ffd98a"/>
+  </g>
+
+  <path d="M0 566 Q 320 526 640 560 T 1280 550 V720 H0 Z" fill="url(#snow)"/>
+  <path d="M0 630 Q 300 596 640 624 T 1280 610 V720 H0 Z" fill="#ffffff" opacity=".9"/>
+
+  <g fill="#ffffff">
+    <circle cx="70" cy="90" r="3" opacity=".8"/><circle cx="160" cy="200" r="2" opacity=".6"/>
+    <circle cx="240" cy="110" r="3.5" opacity=".85"/><circle cx="310" cy="330" r="2.5" opacity=".7"/>
+    <circle cx="400" cy="200" r="3" opacity=".8"/><circle cx="470" cy="340" r="2" opacity=".6"/>
+    <circle cx="540" cy="120" r="2.5" opacity=".7"/><circle cx="720" cy="130" r="3" opacity=".8"/>
+    <circle cx="800" cy="300" r="2.5" opacity=".7"/><circle cx="880" cy="190" r="3.5" opacity=".85"/>
+    <circle cx="960" cy="330" r="2" opacity=".6"/><circle cx="1030" cy="220" r="3" opacity=".8"/>
+    <circle cx="1120" cy="360" r="2.5" opacity=".7"/><circle cx="1200" cy="230" r="3" opacity=".8"/>
+    <circle cx="1240" cy="90" r="2.5" opacity=".7"/><circle cx="110" cy="390" r="3" opacity=".8"/>
+    <circle cx="200" cy="420" r="2" opacity=".6"/><circle cx="520" cy="430" r="2.5" opacity=".7"/>
+    <circle cx="700" cy="250" r="2" opacity=".6"/><circle cx="760" cy="440" r="3" opacity=".8"/>
+    <circle cx="1000" cy="450" r="2.5" opacity=".7"/><circle cx="1180" cy="470" r="3" opacity=".8"/>
+    <circle cx="60" cy="520" r="2.5" opacity=".7"/><circle cx="350" cy="560" r="2" opacity=".6"/>
+    <circle cx="590" cy="610" r="3" opacity=".8"/><circle cx="900" cy="620" r="2.5" opacity=".7"/>
+    <circle cx="1090" cy="590" r="2" opacity=".6"/><circle cx="1230" cy="640" r="3" opacity=".8"/>
+    <circle cx="150" cy="650" r="3" opacity=".8"/><circle cx="430" cy="670" r="2.5" opacity=".7"/>
+    <circle cx="760" cy="680" r="2" opacity=".6"/><circle cx="1010" cy="690" r="3" opacity=".8"/>
+  </g>
+
+  <text x="640" y="112" text-anchor="middle" font-size="86" font-weight="800" fill="#ffffff" filter="url(#glow)">Спаси Новый год</text>
+  <text x="640" y="162" text-anchor="middle" font-size="28" font-weight="600" fill="#ffd98a" letter-spacing="3">НОВОГОДНИЙ КВЕСТ С ПОДАРКАМИ</text>
+</svg>
+</body>
+</html>

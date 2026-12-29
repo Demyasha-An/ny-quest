@@ -29,10 +29,12 @@ function defaultDrawAt(today: string): string {
 export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
   const { content } = options;
   const today = options.today ?? localDate(new Date());
-  const day = options.day ?? 1;
+  const startDate = options.startDate ?? today;
+  const dayNumber = 1 + (Date.parse(today) - Date.parse(startDate)) / 86400000;
+  const day = options.day ?? (dayNumber >= 1 ? dayNumber : 0);
   const drawAt = options.drawAt ?? defaultDrawAt(today);
   const cabinetUrl = options.cabinetUrl ?? 'https://cabinet.example.com';
-  const campaignActive = options.campaignActive ?? true;
+  const campaignActive = options.campaignActive ?? dayNumber >= 1;
 
   let state: GameState = createInitialState(content);
   const codes: Partial<Record<RewardKind, string>> = {};
@@ -52,7 +54,7 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
       state,
       rewards: rewards(),
       ...(Object.keys(codes).length ? { codes: { ...codes } } : {}),
-      config: { today, day, drawAt, startDate: options.startDate ?? today, cabinetUrl, inviteUrl: 'https://t.me/example_bot?start=ref_devref01', campaignActive },
+      config: { today, day, drawAt, startDate, cabinetUrl, inviteUrl: 'https://t.me/example_bot?start=ref_devref01', campaignActive },
     };
   }
 
