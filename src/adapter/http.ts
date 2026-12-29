@@ -10,6 +10,8 @@ export interface ApiClient {
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
   claim(kind: RewardKind): Promise<{ code: string }>;
+  /** Сброс прогресса; сервер отвечает 403, если аккаунт не тестовый. */
+  reset(): Promise<Bootstrap>;
 }
 
 export class ApiError extends Error {
@@ -97,6 +99,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     claim(kind) {
       return request<{ code: string }>('POST', '/api/reward/claim', { kind });
+    },
+    reset() {
+      return request<Bootstrap>('POST', '/api/reset', {});
     },
   };
 }

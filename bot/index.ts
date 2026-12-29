@@ -72,16 +72,20 @@ export function createBot(db: DatabaseSync, cfg: Config, request = fetch) {
   async function reminders(clock = Date.now) {
     const { hour, today, campaignActive } = campaign(cfg, clock());
     if (!campaignActive || hour !== cfg.reminderHour) return;
+    // Тестовые аккаунты напоминаний не получают.
+    const skip = cfg.superusers;
+    const notSuper = skip.length ? ` AND id NOT IN (${skip.map(() => '?').join(',')})` : '';
     // Reserve before sending: overlapping ticks and restarts must not duplicate a reminder.
     const reserve = db.prepare(`UPDATE chats SET last_sent=? WHERE id=? AND enabled=1
       AND (last_sent IS NULL OR last_sent<?)
       AND NOT EXISTS(SELECT 1 FROM players WHERE players.id=chats.id
-        AND json_array_length(state,'$.endings')>0) RETURNING chat`);
-    const rows = db.prepare('SELECT id FROM chats WHERE enabled=1 AND (last_sent IS NULL OR last_sent<?)').all(today);
+        AND json_array_length(state,'$.endings')>0)${notSuper} RETURNING chat`);
+    const rows = db.prepare(`SELECT id FROM chats WHERE enabled=1
+      AND (last_sent IS NULL OR last_sent<?)${notSuper}`).all(today, ...skip);
     for (const row of rows) {
       const current = campaign(cfg, clock());
       if (current.today !== today || current.hour !== hour) break;
-      const chat = reserve.get(today, String(row.id), today);
+      const chat = reserve.get(today, String(row.id), today, ...skip);
       if (!chat) continue;
       try { await send(String(chat.chat), strings.reminder); }
       catch { console.warn('Reminder delivery failed'); }

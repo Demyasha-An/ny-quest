@@ -205,6 +205,7 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     } else {
       const code = data.codes?.[kind];
       details.append(code ? promo(code) : el('p', '', t.claimed));
+      if (data.player.superuser) details.append(el('p', '', t.testCodeNote));
     }
     return card;
   }
@@ -263,6 +264,18 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     body.append(el('div', 'pair',
       button(t.events, () => adapter.openUrl(`${config.cabinetUrl}/events`), 'secondary', '↗'),
       button(t.wheel, () => adapter.openUrl(`${config.cabinetUrl}/wheel`), 'secondary', '↗')));
+    if (data.player.superuser) {
+      body.append(el('p', 'test-note', t.testMode));
+      body.append(button(t.reset, () => {
+        void request(async () => {
+          if (!adapter.reset) throw new Error('reset');
+          data = await adapter.reset();
+          result = undefined;
+          render('hub', true);
+          notify(t.resetDone);
+        });
+      }, 'secondary wide'));
+    }
   }
 
   function story(body: HTMLElement) {

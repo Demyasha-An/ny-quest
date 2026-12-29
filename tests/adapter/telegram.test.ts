@@ -36,6 +36,9 @@ function fakeApi(): FakeApi {
     async claim() {
       return { code: 'X' };
     },
+    async reset() {
+      return {} as never;
+    },
   };
   return api;
 }

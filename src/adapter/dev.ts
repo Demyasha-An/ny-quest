@@ -12,6 +12,8 @@ export interface DevAdapterOptions {
   startDate?: string;
   cabinetUrl?: string;
   campaignActive?: boolean;
+  /** Показать интерфейс тестового аккаунта. */
+  superuser?: boolean;
 }
 
 function localDate(now: Date): string {
@@ -49,7 +51,7 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
 
   function bootstrap(): Bootstrap {
     return {
-      player: { id: 'dev', name: 'Гость' },
+      player: { id: 'dev', name: 'Гость', ...(options.superuser ? { superuser: true } : {}) },
       content,
       state,
       rewards: rewards(),
@@ -77,6 +79,12 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
       const code = `DEV-${kind.toUpperCase()}-0001`;
       codes[kind] = code;
       return { code };
+    },
+    async reset() {
+      state = createInitialState(content);
+      claimed.clear();
+      for (const kind of Object.keys(codes) as RewardKind[]) delete codes[kind];
+      return bootstrap();
     },
     share(text, url) {
       if (typeof window !== 'undefined') window.open(shareLink(text, url), '_blank', 'noopener');

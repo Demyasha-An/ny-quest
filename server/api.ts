@@ -1,14 +1,14 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
-import { applyEvent } from '../src/core/index.ts';
+import { applyEvent, createInitialState } from '../src/core/index.ts';
 import type { Content, GameEvent } from '../src/core/types.ts';
 import type { Bootstrap, EventResponse } from '../src/adapter/types.ts';
 import type { Config } from './config.ts';
 import { campaign } from './config.ts';
 import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
 import { loadPlayer, register, save, transaction } from './db.ts';
-import { claim, isKind, rewards } from './rewards.ts';
+import { claim, isKind, rewards, testClaim, testRewards } from './rewards.ts';
 import { addCodes, adminAllowed, adminPage, exportCsv } from './admin.ts';
 import { serveStatic } from './static.ts';
 
@@ -51,6 +51,7 @@ function clientEvent(value: unknown, today: string, day: number): GameEvent | nu
 
 export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dist', clock = Date.now) {
   const allow = limiter();
+  const isSuper = (id: string) => cfg.superusers.includes(id);
   async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -70,13 +71,13 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
       if (!adminAllowed(params, cfg.adminToken)) return fail(403, 'forbidden');
       if (route === 'GET /admin') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.end(adminPage(db));
+        res.end(adminPage(db, cfg.superusers));
         return;
       }
       if (route === 'GET /admin/export.csv') {
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="players.csv"');
-        res.end(exportCsv(db));
+        res.end(exportCsv(db, cfg.superusers));
         return;
       }
       if (route === 'POST /admin/codes') {
@@ -97,12 +98,17 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
     const { today, day, campaignActive } = campaign(cfg, now);
     function bootstrap(id: string): Bootstrap {
       const { state, player, referralCode } = loadPlayer(db, id)!;
-      const gifts = db.prepare('SELECT kind,code FROM gifts WHERE player=?').all(id);
+      const superuser = isSuper(id);
+      const gifts = db.prepare(superuser
+        ? 'SELECT kind,code FROM test_claims WHERE player=?'
+        : 'SELECT kind,code FROM gifts WHERE player=?').all(id);
       return {
-        state, player, content, rewards: rewards(db, content, id, state),
+        state, player: superuser ? { ...player, superuser: true } : player, content,
+        rewards: superuser ? testRewards(db, content, id, state) : rewards(db, content, id, state),
         codes: Object.fromEntries(gifts.map(g => [String(g.kind), String(g.code)])),
         config: {
-          today, day, campaignActive, drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl, startDate: cfg.start,
+          today, day: superuser ? day || 1 : day, campaignActive: campaignActive || superuser,
+          drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl, startDate: cfg.start,
           inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
         },
       };
@@ -118,22 +124,35 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
       });
       return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: initial });
     }
-    if (!['GET /api/bootstrap', 'POST /api/event', 'POST /api/reward/claim'].includes(route))
+    if (!['GET /api/bootstrap', 'POST /api/event', 'POST /api/reward/claim', 'POST /api/reset'].includes(route))
       return fail(404, 'not_found');
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
     const id = bearer && verifySession(bearer, cfg.secret, now);
     if (!id || (!cfg.dev && id.startsWith('dev:')) || !loadPlayer(db, id)) return fail(401, 'unauthorized');
     if (route === 'GET /api/bootstrap') return json(200, bootstrap(id));
+    const superuser = isSuper(id);
     const eventRoute = route === 'POST /api/event';
     if (!allow(`${route}:${id}`, eventRoute ? 30 : 10, now)) return fail(429, 'rate_limited');
-    if (!campaignActive) return fail(eventRoute ? 400 : 409, 'campaign_over');
+    if (route === 'POST /api/reset') {
+      if (!superuser) return fail(403, 'forbidden');
+      const fresh = transaction(db, () => {
+        save(db, id, createInitialState(content));
+        db.prepare('DELETE FROM test_claims WHERE player=?').run(id);
+        return bootstrap(id);
+      });
+      return json(200, fresh);
+    }
+    if (!campaignActive && !superuser) return fail(eventRoute ? 400 : 409, 'campaign_over');
     if (!eventRoute) {
       const kind = data.kind;
       if (!isKind(kind)) return fail(400, 'bad_kind');
-      const result = transaction(db, () => claim(db, content, id, loadPlayer(db, id)!.state, kind));
+      const result = transaction(db, () => {
+        const state = loadPlayer(db, id)!.state;
+        return superuser ? testClaim(db, content, id, state, kind) : claim(db, content, id, state, kind);
+      });
       return json('error' in result ? 409 : 200, result);
     }
-    const event = clientEvent(data.event, today, day);
+    const event = clientEvent(data.event, today, superuser ? day || 1 : day);
     if (!event) return fail(400, 'unknown_event');
     const response = transaction(db, () => {
       const result = applyEvent(content, loadPlayer(db, id)!.state, event);

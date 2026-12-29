@@ -64,6 +64,9 @@ export function createTelegramAdapter(api: ApiClient, win: TelegramWindow): Game
     claim(kind) {
       return api.claim(kind);
     },
+    reset() {
+      return api.reset();
+    },
     share(text, url) {
       const link = shareUrl(text, url);
       if (webApp?.openTelegramLink) webApp.openTelegramLink(link);

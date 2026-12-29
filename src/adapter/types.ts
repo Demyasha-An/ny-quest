@@ -6,6 +6,8 @@ export type RewardState = 'locked' | 'available' | 'claimed';
 export interface Player {
   id: string;
   name: string;
+  /** Тестовый аккаунт: играет без ограничений кампании и получает тестовые коды. */
+  superuser?: boolean;
 }
 
 export interface GameConfig {
@@ -45,6 +47,8 @@ export interface GameAdapter {
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
   claim(kind: RewardKind): Promise<{ code: string }>;
+  /** Сброс прогресса игрока; доступен тестовому аккаунту. */
+  reset?(): Promise<Bootstrap>;
   share(text: string, url: string): void;
   openUrl(url: string): void;
 }

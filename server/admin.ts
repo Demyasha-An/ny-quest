@@ -18,10 +18,12 @@ export function addCodes(db: DatabaseSync, kind: unknown, body: string) {
   });
 }
 
-export function adminPage(db: DatabaseSync) {
+export function adminPage(db: DatabaseSync, hidden: readonly string[] = []) {
+  // Тестовые аккаунты в статистику не попадают.
+  const where = hidden.length ? ` WHERE id NOT IN (${hidden.map(() => '?').join(',')})` : '';
   const stats = db.prepare(`SELECT count(*) players,
     count(*) FILTER(WHERE json_array_length(state,'$.endings')>0) finished,
-    (SELECT count(*) FROM referrals) invited FROM players`).get()!;
+    (SELECT count(*) FROM referrals) invited FROM players${where}`).get(...hidden)!;
   const pools = ['basic', 'secret'].map(kind => {
     const row = db.prepare(`SELECT count(*) total,count(g.player) issued FROM codes c
       LEFT JOIN gifts g ON c.code=g.code WHERE c.kind=?`).get(kind)!;
@@ -52,12 +54,13 @@ export function adminPage(db: DatabaseSync) {
     </script></html>`;
 }
 
-export function exportCsv(db: DatabaseSync) {
+export function exportCsv(db: DatabaseSync, hidden: readonly string[] = []) {
+  const where = hidden.length ? ` WHERE id NOT IN (${hidden.map(() => '?').join(',')})` : '';
   const rows = db.prepare(`SELECT id, json_extract(state,'$.sparks') sparks,
     json_extract(state,'$.runs') runs, json_array_length(state,'$.endings') endings,
     json_extract(state,'$.referrals') referrals,
     EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='basic') basic,
     EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='secret') secret
-    FROM players ORDER BY id`).all();
+    FROM players${where} ORDER BY id`).all(...hidden);
   return ['id,sparks,runs,endings,referrals,basic,secret', ...rows.map(r => Object.values(r).join(','))].join('\r\n');
 }

@@ -131,6 +131,57 @@ test('До старта кампании события закрыты, конф
   assert.equal((await s.event(token, { type: 'start' }, 400)).error, 'campaign_over');
 });
 
+test('Тестовый аккаунт играет до старта, получает тестовые коды и не трогает пул', async t => {
+  const s = await setup(t);
+  s.cfg.start = '2027-01-03';
+  s.cfg.superusers = ['dev:boss'];
+  const codes = `/admin/codes?token=${s.cfg.adminToken}`;
+  await s.json(`${codes}&kind=basic`, 'REAL-1');
+  await s.json(`${codes}&kind=secret`, 'REAL-S1');
+
+  const boss = await s.login('boss');
+  assert.equal(boss.bootstrap.player.superuser, true);
+  assert.equal(boss.bootstrap.config.campaignActive, true);
+  assert.equal(boss.bootstrap.config.day, 1);
+
+  const paths = [
+    ['wrap', 'skates', 'hares', 'marks', 'chimes'],
+    ['mittens', 'tea', 'hares', 'glasses', 'sing'],
+    ['alley', 'skates', 'race', 'crank', 'countdown'],
+    ['wrap', 'tin', 'lanterns', 'marks', 'pop'],
+    ['mittens', 'tea', 'hares', 'glasses', 'bell'],
+  ];
+  for (const choices of paths) {
+    await s.event(boss.token, { type: 'start' });
+    for (const choiceId of choices) await s.event(boss.token, { type: 'choose', choiceId });
+  }
+  s.advance();
+  assert.equal((await s.event(boss.token, { type: 'claimDaily' })).result.gift.day, 1);
+
+  assert.deepEqual(await s.json('/api/reward/claim', { kind: 'basic' }, boss.token, 200), { code: 'TEST-BASIC' });
+  assert.deepEqual(await s.json('/api/reward/claim', { kind: 'secret' }, boss.token, 200), { code: 'TEST-SECRET' });
+  assert.equal((await s.json('/api/reward/claim', { kind: 'basic' }, boss.token, 409)).error, 'already_claimed');
+  assert.deepEqual((await s.bootstrap(boss.token)).codes, { basic: 'TEST-BASIC', secret: 'TEST-SECRET' });
+
+  const page = await (await s.http(`/admin?token=${s.cfg.adminToken}`)).text();
+  assert.match(page, /basic: выдано 0 из 1/);
+  assert.match(page, /secret: выдано 0 из 1/);
+  assert.match(page, /Игроков: 0/);
+  const csv = await (await s.http(`/admin/export.csv?token=${s.cfg.adminToken}`)).text();
+  assert.equal(csv.trim(), 'id,sparks,runs,endings,referrals,basic,secret');
+
+  const other = await s.login('one');
+  assert.equal(other.bootstrap.player.superuser, undefined);
+  assert.equal((await s.event(other.token, { type: 'start' }, 400)).error, 'campaign_over');
+  await s.json('/api/reset', {}, other.token, 403);
+
+  const fresh = await s.json('/api/reset', {}, boss.token, 200);
+  assert.equal(fresh.state.endings.length, 0);
+  assert.equal(fresh.state.sparks, 0);
+  assert.deepEqual(fresh.rewards, { basic: 'locked', secret: 'locked' });
+  assert.deepEqual(fresh.codes, {});
+});
+
 test('Separate rate limits per player expire after one minute', async t => {
   const s = await setup(t);
   const { token } = await s.login('one');

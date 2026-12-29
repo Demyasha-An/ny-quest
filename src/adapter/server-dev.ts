@@ -27,6 +27,9 @@ export function createServerDevAdapter(api: ApiClient, devId: string): GameAdapt
     claim(kind) {
       return api.claim(kind);
     },
+    reset() {
+      return api.reset();
+    },
     share(text, url) {
       window.open(shareUrl(text, url), '_blank', 'noopener');
     },

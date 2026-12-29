@@ -104,3 +104,28 @@ test('Кнопка отключения напоминаний выключае�
   await bot.reminders(() => Date.parse('2027-01-02T09:00:00Z'));
   assert.equal(sent.length, 0);
 });
+
+test('Тестовые аккаунты напоминаний не получают', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ny-bot-super-'));
+  const db = openDb(join(dir, 'bot.db'));
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const cfg = config({ DEV_MODE: '1' });
+  cfg.superusers = ['8'];
+  const sent: string[] = [];
+  const bot = createBot(db, cfg, async (_url, init) => {
+    sent.push(String(JSON.parse(String(init?.body)).chat_id));
+    return Response.json({ ok: true, result: {} });
+  });
+  const start = (id: number) => ({
+    update_id: id, message: { from: { id }, chat: { id, type: 'private' }, text: '/start' },
+  });
+
+  await bot.handle(start(7));
+  await bot.handle(start(8));
+  sent.length = 0;
+  await bot.reminders(() => Date.parse('2027-01-02T09:00:00Z'));
+  assert.deepEqual(sent, ['7']);
+});

@@ -233,6 +233,7 @@ body:has(> .ny-game) { margin: 0; }
 }
 .ny-game .url { margin: 13px 0; }
 .ny-game .clock { font-variant-numeric: tabular-nums; font-size: .95rem; text-align: center; color: var(--muted); }
+.ny-game .test-note { color: var(--muted); font-size: .82rem; text-align: center; margin: 16px 0 8px; }
 .ny-game .story, .ny-game .popup { text-align: center; padding: 23px 18px; }
 .ny-game .story p, .ny-game .popup p { margin-top: 13px; line-height: 1.55; }
 .ny-game .meter { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 22px; }

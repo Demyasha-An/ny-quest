@@ -29,6 +29,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     days: integer('CAMPAIGN_DAYS', 8, 1, 366),
     drawAt: env.DRAW_AT || '2027-01-08T20:00:00+03:00',
     reminderHour: integer('REMINDER_HOUR_MSK', 12, 0, 23),
+    /** Telegram ID тестовых аккаунтов через запятую. */
+    superusers: (env.SUPERUSER_IDS || '').split(',').map(s => s.trim()).filter(Boolean),
   };
 }
 export type Config = ReturnType<typeof config>;

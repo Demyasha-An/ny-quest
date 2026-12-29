@@ -32,6 +32,9 @@ export function openDb(path: string) {
       id TEXT PRIMARY KEY, chat TEXT NOT NULL, pending TEXT, enabled INTEGER NOT NULL,
       last_sent TEXT
     );
+    CREATE TABLE IF NOT EXISTS test_claims(
+      player TEXT NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY(player,kind)
+    );
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;
