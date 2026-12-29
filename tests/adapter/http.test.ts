@@ -73,7 +73,7 @@ test('sessionDev отправляет dev-сессию и сохраняет т�
 });
 
 test('claim разбирает ошибку 409 в код', async () => {
-  const { fetch } = recorder(() => json({ error: 'pool_empty' }, 409));
+  const { fetch, calls } = recorder(() => json({ error: 'pool_empty' }, 409));
   const api = createApiClient({ fetch });
   await assert.rejects(api.claim('basic'), (error: unknown) => {
     assert.ok(error instanceof ApiError);
@@ -81,6 +81,9 @@ test('claim разбирает ошибку 409 в код', async () => {
     assert.equal(error.code, 'pool_empty');
     return true;
   });
+  assert.equal(calls[0]?.url, '/api/reward/claim');
+  assert.equal(calls[0]?.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { reward: 'basic' });
 });
 
 test('ошибка без понятного тела получает код по статусу', async () => {

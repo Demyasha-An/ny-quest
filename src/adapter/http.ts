@@ -1,5 +1,5 @@
 import type { GameEvent } from '../core/types.ts';
-import type { Bootstrap, EventResponse, RewardKind } from './types.ts';
+import type { Bootstrap, ClaimResponse, EventResponse } from './types.ts';
 
 export interface ApiClient {
   session(initData: string, ref?: string): Promise<{ token: string; bootstrap: Bootstrap }>;
@@ -9,7 +9,8 @@ export interface ApiClient {
   hasSession(): boolean;
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
-  claim(kind: RewardKind): Promise<{ code: string }>;
+  /** Покупка награды: списывает цену и выдаёт промокод. */
+  claim(rewardId: string): Promise<ClaimResponse>;
   /** Сброс прогресса; сервер отвечает 403, если аккаунт не тестовый. */
   reset(): Promise<Bootstrap>;
 }
@@ -97,8 +98,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     send(event) {
       return request<EventResponse>('POST', '/api/event', { event });
     },
-    claim(kind) {
-      return request<{ code: string }>('POST', '/api/reward/claim', { kind });
+    claim(rewardId) {
+      return request<ClaimResponse>('POST', '/api/reward/claim', { reward: rewardId });
     },
     reset() {
       return request<Bootstrap>('POST', '/api/reset', {});

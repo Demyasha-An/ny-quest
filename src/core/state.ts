@@ -8,7 +8,9 @@ export function createInitialState(content: Content): GameState {
     sceneId: null,
     stats: { warmth: 0, time: 0, wit: 0 },
     sparks: 0,
+    earned: 0,
     endings: [],
+    achievements: [],
     quests: {},
     runs: 0,
     lastEndingId: null,
@@ -70,13 +72,22 @@ export function migrateState(content: Content, raw: unknown): GameState {
     }
     : initial.daily;
 
+  const known = new Set(content.achievements.map(achievement => achievement.id));
+  const achievements = Array.isArray(raw.achievements)
+    ? raw.achievements.filter((id): id is string => typeof id === 'string' && known.has(id))
+    : [];
+  const sparks = num(raw.sparks);
+
   return {
     contentVersion: content.version,
     questId,
     sceneId,
     stats,
-    sparks: num(raw.sparks),
+    sparks,
+    // У старых состояний счётчика заработка нет: считаем им баланс.
+    earned: num(raw.earned) || sparks,
     endings,
+    achievements,
     quests,
     runs: num(raw.runs),
     lastEndingId: typeof raw.lastEndingId === 'string' && endings.includes(raw.lastEndingId) ? raw.lastEndingId : null,

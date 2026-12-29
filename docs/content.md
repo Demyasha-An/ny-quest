@@ -88,3 +88,36 @@ node scripts/check-quest.mjs content/quests/<id>.json
 ```
 
 Код 0 и строка `ok:` — квест готов. Любую ошибку исправь и запусти снова.
+
+## Манифест
+
+`content/content.json` собирает набор: порядок квестов, подарки дней, правила искр, магазин наград и достижения.
+
+```json
+{
+  "rewards": [
+    { "id": "day", "title": "День в подарок", "description": "Сутки VPN сверх тарифа.", "price": 120, "icon": "📅" }
+  ],
+  "achievements": [
+    { "id": "first-ending", "title": "Первый шаг", "description": "Найди первую концовку.", "icon": "🎄", "sparks": 20,
+      "when": { "type": "endings", "count": 1 } }
+  ]
+}
+```
+
+- Награда: `id` в формате квеста, `title` до 64 знаков, `description` до 200, `price` — цена в искрах, `icon` — эмодзи. Наград от 1 до 12.
+- Достижение: те же поля плюс `sparks` — бонус за получение, и `when` — условие. Достижений не больше 40.
+- Условия `when`: `endings`/`secretEndings` (`count`), `allEndings`, `allSecrets`, `quests` (`count`), `allQuests`, `questEndings` (`quest`, `count`), `streak` (`days`), `gifts` (`days`), `referrals` (`count`), `earned` (`sparks`).
+
+Пул промокодов каждой награды создаётся в панели скриптом `scripts/promo-pool.mjs` и загружается в админке игры под `id` награды:
+
+| id награды | Что выдаёт | Команда |
+|---|---|---|
+| `day` | 1 день | `--type DURATION --value 1` |
+| `traffic` | 10 ГБ | `--type TRAFFIC --value 10` |
+| `basic` | скидка 20% | `--type PURCHASE_DISCOUNT --value 20 --expires 2027-01-15` |
+| `devices` | 1 устройство | `--type DEVICES --value 1` |
+| `week` | 7 дней | `--type DURATION --value 7` |
+| `secret` | скидка 30% | `--type PURCHASE_DISCOUNT --value 30 --expires 2027-01-31` |
+| `month` | 30 дней | `--type DURATION --value 30` |
+| `quarter` | 90 дней | `--type DURATION --value 90` |

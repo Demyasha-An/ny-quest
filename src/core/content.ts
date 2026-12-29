@@ -6,7 +6,7 @@ const ENDING_ID = /^[a-z][a-z0-9_-]{1,47}$/;
 const TEXT = /^(?=.*\S)[^\p{Cc}]+$/u;
 const STATS = ['warmth', 'time', 'wit'] as const;
 
-const LIMIT = { title: 64, description: 200, sceneText: 400, choice: 70, endingText: 320, hint: 200, art: 40 };
+const LIMIT = { title: 64, description: 200, sceneText: 400, choice: 70, endingText: 320, hint: 200, art: 40, icon: 8 };
 
 function text(value: unknown, max: number): boolean {
   return typeof value === 'string' && value.length <= max && TEXT.test(value);
@@ -171,6 +171,81 @@ function validateRoutes(quest: Quest, at: string, fail: (path: string, message: 
   }
 }
 
+function validateRewards(content: Content, fail: (path: string, message: string) => void): void {
+  if (!Array.isArray(content.rewards) || !content.rewards.length || content.rewards.length > 12) {
+    fail('rewards', 'нужно от 1 до 12 наград');
+    return;
+  }
+  const ids = new Set<string>();
+  content.rewards.forEach((reward, index) => {
+    const at = `rewards[${index}](${reward?.id})`;
+    if (!reward || typeof reward !== 'object') {
+      fail(at, 'награда должна быть объектом');
+      return;
+    }
+    if (!ID.test(reward.id)) fail(at, `id награды должен быть вида ${ID}`);
+    if (ids.has(reward.id)) fail(at, 'повторный id награды');
+    ids.add(reward.id);
+    if (!text(reward.title, LIMIT.title)) fail(at, `title: нужен текст до ${LIMIT.title} знаков`);
+    if (!text(reward.description, LIMIT.description)) fail(at, `description: нужен текст до ${LIMIT.description} знаков`);
+    if (!text(reward.icon, LIMIT.icon)) fail(at, `icon: нужен символ до ${LIMIT.icon} знаков`);
+    if (!whole(reward.price, 1, 1_000_000)) fail(at, 'price: целое от 1 до 1000000');
+  });
+}
+
+const CONDITIONS = ['endings', 'secretEndings', 'allEndings', 'allSecrets', 'quests', 'allQuests', 'questEndings', 'streak', 'gifts', 'referrals', 'earned'] as const;
+
+function validateAchievements(content: Content, fail: (path: string, message: string) => void): void {
+  if (!Array.isArray(content.achievements) || content.achievements.length > 40) {
+    fail('achievements', 'нужно не больше 40 достижений');
+    return;
+  }
+  const ids = new Set<string>();
+  content.achievements.forEach((achievement, index) => {
+    const at = `achievements[${index}](${achievement?.id})`;
+    if (!achievement || typeof achievement !== 'object') {
+      fail(at, 'достижение должно быть объектом');
+      return;
+    }
+    if (!ID.test(achievement.id)) fail(at, `id достижения должен быть вида ${ID}`);
+    if (ids.has(achievement.id)) fail(at, 'повторный id достижения');
+    ids.add(achievement.id);
+    if (!text(achievement.title, LIMIT.title)) fail(at, `title: нужен текст до ${LIMIT.title} знаков`);
+    if (!text(achievement.description, LIMIT.description)) fail(at, `description: нужен текст до ${LIMIT.description} знаков`);
+    if (!text(achievement.icon, LIMIT.icon)) fail(at, `icon: нужен символ до ${LIMIT.icon} знаков`);
+    if (!whole(achievement.sparks, 0, 5000)) fail(at, 'sparks: целое от 0 до 5000');
+
+    const when = achievement.when;
+    if (!when || typeof when !== 'object' || !CONDITIONS.includes(when.type)) {
+      fail(at, `when.type: одно из ${CONDITIONS.join(', ')}`);
+      return;
+    }
+    switch (when.type) {
+      case 'endings':
+      case 'secretEndings':
+      case 'quests':
+      case 'referrals':
+        if (!whole(when.count, 1, 1000)) fail(at, 'when.count: целое от 1 до 1000');
+        break;
+      case 'streak':
+      case 'gifts':
+        if (!whole(when.days, 1, 1000)) fail(at, 'when.days: целое от 1 до 1000');
+        break;
+      case 'earned':
+        if (!whole(when.sparks, 1, 1_000_000)) fail(at, 'when.sparks: целое от 1 до 1000000');
+        break;
+      case 'questEndings': {
+        const quest = content.quests.find(item => item.id === when.quest);
+        if (!quest) fail(at, `when.quest: неизвестный квест ${when.quest}`);
+        else if (!whole(when.count, 1, quest.endings.length)) fail(at, `when.count: целое от 1 до ${quest.endings.length}`);
+        break;
+      }
+      default:
+        break;
+    }
+  });
+}
+
 /** Возвращает список проблем; пустой массив — контент валиден. */
 export function validateContent(content: Content): string[] {
   const problems: string[] = [];
@@ -210,8 +285,9 @@ export function validateContent(content: Content): string[] {
     if (!whole(content.sparks?.[key], 0, 1000)) fail(`sparks.${key}`, 'целое от 0 до 1000');
   }
   if (!whole(content.sparks?.maxStreakBonusSteps, 0, 30)) fail('sparks.maxStreakBonusSteps', 'целое от 0 до 30');
-  if (!whole(content.rewards?.basic?.sparks, 1, 1_000_000)) fail('rewards.basic.sparks', 'целое от 1 до 1000000');
-  if (!whole(content.rewards?.secret?.sparks, 1, 1_000_000)) fail('rewards.secret.sparks', 'целое от 1 до 1000000');
+
+  validateRewards(content, fail);
+  validateAchievements(content, fail);
 
   // Маршруты проверяются у каждого структурно целого квеста, независимо от остальных замечаний.
   ready.forEach(quest => validateRoutes(quest, `quests(${quest.id})`, fail));

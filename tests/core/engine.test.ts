@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  applyEvent, availableChoices, createInitialState, currentScene, migrateState, questStatuses, rewardEligibility,
-  validateContent,
+  affordable, applyEvent, availableChoices, createInitialState, currentScene, holds, migrateState, purchase,
+  questStatuses, validateContent,
 } from '../../src/core/index.ts';
 import type { Content, GameEvent, GameState } from '../../src/core/index.ts';
 import { content, demo } from './fixture.ts';
@@ -69,20 +69,24 @@ test('начало, выбор, переход и ошибки', () => {
   assert.ok(kind.result.secretAdvanced);
   assert.deepEqual(kind.state.quests.first, { runs: 0, secret: 1 });
   // Новый забег сбрасывает показатели и цепочку, но не число завершённых забегов.
-  assert.deepEqual(start('first', kind.state), { ...one, sparks: 12, quests: { first: { runs: 0, secret: 0 } } });
+  assert.deepEqual(start('first', kind.state), {
+    ...one, sparks: 12, earned: 12, quests: { first: { runs: 0, secret: 0 } },
+  });
 });
 
 test('золотой маршрут: секретная концовка и открытие следующего квеста', () => {
   const { state, result } = play(initial, 'first', ['kind', 'secret']);
   assert.deepEqual(state, {
     contentVersion: 2, questId: 'first', sceneId: null, stats: { warmth: 0, time: 0, wit: 2 },
-    sparks: 127, endings: ['first_secret'], quests: { first: { runs: 1, secret: 1 } }, runs: 1,
+    sparks: 147, earned: 147, endings: ['first_secret'], achievements: ['first-ending'],
+    quests: { first: { runs: 1, secret: 1 } }, runs: 1,
     lastEndingId: 'first_secret', daily: { lastDate: null, streak: 0, days: 0 }, referrals: 0,
   });
   assert.equal(result.ending?.id, 'first_secret');
   assert.ok(result.finished && result.newEnding && !result.questCompleted);
-  // Последний выбор: 10 за выбор, 80 за концовку и 25 за первую находку.
-  assert.equal(result.sparksGained, 115);
+  // Последний выбор: 10 за выбор, 80 за концовку, 25 за первую находку и 20 за достижение.
+  assert.equal(result.sparksGained, 115 + 20);
+  assert.deepEqual(result.achievements, [demo.achievements[0]]);
   assert.equal(result.unlockedQuest, 'second');
 });
 
@@ -93,26 +97,36 @@ test('повтор: выборы без искр, повторная концо�
   const gift = send(referral.state, { type: 'claimDaily', date: '2026-12-30', day: 1 });
   const first = play(gift.state, 'first', ['kind', 'secret']);
   const second = play(first.state, 'first', ['kind', 'secret']);
+  assert.equal(first.state.sparks, 197);
+  assert.equal(first.state.earned, 197);
+  assert.deepEqual(first.state.achievements, ['first-ending']);
   assert.equal(second.result.newEnding, false);
-  assert.equal(second.result.sparksGained, 10);
+  // 10 за повторную концовку и 50 за достижение за заработок (earned превысил 200).
+  assert.equal(second.result.sparksGained, 10 + 50);
+  assert.deepEqual(second.result.achievements, [demo.achievements[2]]);
   assert.equal(second.result.unlockedQuest, null);
   assert.equal(second.state.runs, 2);
   assert.deepEqual(second.state.endings, ['first_secret']);
   assert.deepEqual(second.state.quests.first, { runs: 2, secret: 1 });
+  assert.deepEqual(second.state.achievements, ['first-ending', 'rich']);
   assert.deepEqual(second.state.daily, gift.state.daily);
-  assert.equal(second.state.sparks, 30 + 20 + 127 + 10);
+  assert.equal(second.state.sparks, 30 + 20 + 147 + 60);
+  assert.equal(second.state.earned, 30 + 20 + 147 + 60);
 });
 
 test('все концовки квеста и бонус за полное прохождение', () => {
   const routes = [['kind', 'secret'], ['wit', 'good'], ['time', 'fast'], ['warm', 'any']];
   const flags: [boolean, string | null][] = [];
+  const steps: ReturnType<typeof play>[] = [];
   let state = initial;
   for (const route of routes) {
     const step = play(state, 'first', route);
     flags.push([step.result.questCompleted, step.result.unlockedQuest]);
+    steps.push(step);
     state = step.state;
   }
   assert.deepEqual(flags, [[false, 'second'], [false, null], [false, null], [true, null]]);
+  assert.deepEqual(steps[3]!.result.achievements, [demo.achievements[1]]);
   assert.deepEqual(
     questStatuses(demo, state).map(s => [s.id, s.found, s.total, s.unlocked, s.completed]),
     [['first', 4, 4, true, true], ['second', 0, 1, true, false]],
@@ -123,11 +137,82 @@ test('все концовки квеста и бонус за полное пр�
   assert.deepEqual(questStatuses(demo, initial).map(s => s.unlocked), [true, false]);
 });
 
-test('награды за искры', () => {
-  assert.deepEqual(rewardEligibility(demo, initial), { basic: false, secret: false });
+test('магазин наград: affordable и purchase', () => {
+  assert.deepEqual(affordable(demo, initial), []);
   const after = play(initial, 'first', ['kind', 'secret']).state;
-  assert.deepEqual(rewardEligibility(demo, after), { basic: true, secret: false });
-  assert.deepEqual(rewardEligibility(demo, { ...after, sparks: 300 }), { basic: true, secret: true });
+  assert.equal(after.sparks, 147);
+  assert.deepEqual(affordable(demo, after), ['cheap']);
+  assert.deepEqual(affordable(demo, { ...after, sparks: 300 }), ['cheap', 'expensive']);
+
+  const snapshot = structuredClone(after);
+  const bought = purchase(demo, after, 'cheap');
+  assert.ok(bought.ok);
+  assert.equal(bought.reward.id, 'cheap');
+  assert.deepEqual(bought.reward, demo.rewards[0]);
+  assert.equal(bought.state.sparks, 47);
+  assert.equal(bought.state.earned, after.earned);
+  assert.deepEqual(bought.state, { ...after, sparks: 47 });
+  assert.deepEqual(bought.state.endings, after.endings);
+  assert.equal(bought.state.questId, after.questId);
+  assert.equal(bought.state.sceneId, after.sceneId);
+  assert.deepEqual(bought.state.daily, after.daily);
+  assert.deepEqual(bought.state.achievements, after.achievements);
+  // Исходное состояние не меняется.
+  assert.deepEqual(after, snapshot);
+
+  const exact = purchase(demo, { ...after, sparks: 100 }, 'cheap');
+  assert.ok(exact.ok);
+  assert.equal(exact.state.sparks, 0);
+});
+
+test('магазин наград: ошибки покупки', () => {
+  assert.deepEqual(purchase(demo, initial, 'cheap'), { ok: false, error: 'not_enough_sparks' });
+  assert.deepEqual(purchase(demo, initial, 'nope'), { ok: false, error: 'unknown_reward' });
+  const after = play(initial, 'first', ['kind', 'secret']).state;
+  assert.deepEqual(purchase(demo, after, 'expensive'), { ok: false, error: 'not_enough_sparks' });
+  assert.deepEqual(purchase(demo, after, 'nope'), { ok: false, error: 'unknown_reward' });
+});
+
+test('достижение за первую концовку: бонус и повторная выдача', () => {
+  const started = start('first');
+  const middle = choose(started, 'kind');
+  assert.deepEqual(middle.result.achievements, []);
+  assert.deepEqual(middle.state.achievements, []);
+  assert.equal(middle.state.sparks, 12);
+  assert.equal(middle.state.earned, 12);
+
+  const finish = choose(middle.state, 'secret');
+  assert.equal(finish.result.achievements.length, 1);
+  assert.equal(finish.result.achievements[0], demo.achievements[0]);
+  assert.deepEqual(finish.result.achievements, [demo.achievements[0]]);
+  assert.equal(finish.result.sparksGained, 10 + 80 + 25 + 20);
+  assert.equal(finish.state.sparks, 12 + 135);
+  assert.equal(finish.state.earned, 147);
+  assert.deepEqual(finish.state.achievements, ['first-ending']);
+
+  const repeat = play(finish.state, 'first', ['kind', 'secret']);
+  assert.deepEqual(repeat.result.achievements, []);
+  assert.deepEqual(repeat.state.achievements, ['first-ending']);
+  assert.equal(repeat.result.sparksGained, 10);
+  assert.equal(repeat.state.sparks, 147 + 10);
+  assert.equal(repeat.state.earned, 147 + 10);
+});
+
+test('достижение за заработок: не раньше порога и при его достижении', () => {
+  const first = play(initial, 'first', ['kind', 'secret']);
+  assert.equal(first.state.earned, 147);
+  assert.ok(!first.state.achievements.includes('rich'));
+  assert.equal(holds(demo, { ...first.state, earned: 199 }, { type: 'earned', sparks: 200 }), false);
+  assert.equal(holds(demo, { ...first.state, earned: 200 }, { type: 'earned', sparks: 200 }), true);
+
+  const second = play(first.state, 'second', ['go']);
+  // 10 за выбор, 30 за концовку, 25 за первую находку, 100 за полный квест и 50 за достижение:
+  // 147 + 215 = 362, порог 200 пройден.
+  assert.deepEqual(second.result.achievements, [demo.achievements[2]]);
+  assert.equal(second.result.sparksGained, 10 + 30 + 25 + 100 + 50);
+  assert.equal(second.state.sparks, 147 + 215);
+  assert.equal(second.state.earned, 147 + 215);
+  assert.deepEqual(second.state.achievements, ['first-ending', 'rich']);
 });
 
 test('подарки: календарная серия, предел бонуса и сброс', () => {
@@ -138,7 +223,8 @@ test('подарки: календарная серия, предел бонус
     const { state: next, result } = sendWith(content, state, { type: 'claimDaily', date, day: i + 1 });
     assert.deepEqual(next.daily, { lastDate: date, streak: i === 7 ? 1 : i + 1, days: i + 1 });
     assert.deepEqual(result.gift, content.daily[i]);
-    assert.equal(result.sparksGained, [20, 30, 40, 45, 60, 65, 75, 50][i]);
+    // Дни 3 и 7 дают достижения за серию, день 8 — за все подарки.
+    assert.equal(result.sparksGained, [20, 30, 80, 45, 60, 65, 225, 150][i]);
     assert.equal(next.sparks, state.sparks + result.sparksGained);
     state = next;
   }

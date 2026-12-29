@@ -8,7 +8,7 @@ import type { Config } from './config.ts';
 import { campaign } from './config.ts';
 import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
 import { loadGame, register, save, transaction } from './db.ts';
-import { claim, isKind, rewards, testClaim, testRewards } from './rewards.ts';
+import { claim, isReward, rewards, testClaim, testRewards } from './rewards.ts';
 import { addCodes, adminAllowed, adminPage, exportCsv } from './admin.ts';
 import { serveStatic } from './static.ts';
 
@@ -75,17 +75,17 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
       if (!adminAllowed(params, cfg.adminToken)) return fail(403, 'forbidden');
       if (route === 'GET /admin') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.end(adminPage(db, cfg.superusers));
+        res.end(adminPage(db, content, cfg.superusers));
         return;
       }
       if (route === 'GET /admin/export.csv') {
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="players.csv"');
-        res.end(exportCsv(db, cfg.superusers));
+        res.end(exportCsv(db, content, cfg.superusers));
         return;
       }
       if (route === 'POST /admin/codes') {
-        const result = addCodes(db, params.get('kind'), raw);
+        const result = addCodes(db, content, params.get('kind'), raw);
         return result ? json(200, result) : fail(400, 'bad_codes');
       }
       return fail(404, 'not_found');
@@ -148,11 +148,18 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
     }
     if (!campaignActive && !superuser) return fail(eventRoute ? 400 : 409, 'campaign_over');
     if (!eventRoute) {
-      const kind = data.kind;
-      if (!isKind(kind)) return fail(400, 'bad_kind');
+      const rewardId = typeof data.reward === 'string' ? data.reward : data.kind;
+      if (!isReward(content, rewardId)) return fail(400, 'bad_reward');
       const result = transaction(db, () => {
         const state = loadGame(db, id, content)!.state;
-        return superuser ? testClaim(db, content, id, state, kind) : claim(db, content, id, state, kind);
+        const outcome = superuser ? testClaim(db, content, id, state, rewardId) : claim(db, content, id, state, rewardId);
+        if ('error' in outcome) return outcome;
+        save(db, id, outcome.state);
+        return {
+          code: outcome.code,
+          state: outcome.state,
+          rewards: superuser ? testRewards(db, content, id, outcome.state) : rewards(db, content, id, outcome.state),
+        };
       });
       return json('error' in result ? 409 : 200, result);
     }

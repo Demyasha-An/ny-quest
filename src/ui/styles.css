@@ -209,6 +209,15 @@ body:has(> .ny-game) { margin: 0; }
 .ny-game .quest-row .art-thumb { flex: 0 0 88px; width: 88px; border-radius: 11px; }
 .ny-game .progress.mini { margin: 8px 0 0; }
 .ny-game .progress.mini i { height: 6px; }
+.ny-game .reward.locked .badge { filter: grayscale(1); }
+.ny-game .achievements .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+.ny-game .badge-item { display: grid; gap: 2px; padding: 12px; border-radius: 15px; background: var(--paper); }
+.ny-game .badge-item.locked { opacity: .55; }
+.ny-game .badge-item.locked .mark { filter: grayscale(1); }
+.ny-game .badge-item .mark { font-size: 1.6rem; }
+.ny-game .badge-item small { color: var(--muted); font-size: .8rem; }
+.ny-game .fresh { display: grid; gap: 8px; text-align: center; }
+.ny-game .fresh .badge-item { background: var(--soft); }
 .ny-game .story .progress { margin: 0 0 12px; }
 .ny-game .story, .ny-game .popup { text-align: center; padding: 23px 18px; }
 .ny-game .story p, .ny-game .popup p { margin-top: 13px; line-height: 1.55; }

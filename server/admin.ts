@@ -1,40 +1,47 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { Content } from '../src/core/types.ts';
 import { equal } from './auth.ts';
 import { transaction } from './db.ts';
-import { isKind } from './rewards.ts';
+import { isReward } from './rewards.ts';
 
 export function adminAllowed(params: URLSearchParams, token: string) {
   return !!token && equal(params.get('token') || '', token);
 }
 
-export function addCodes(db: DatabaseSync, kind: unknown, body: string) {
+export function addCodes(db: DatabaseSync, content: Content, kind: unknown, body: string) {
   const codes = body.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  if (!isKind(kind) || !codes.length) return null;
+  if (!isReward(content, kind) || !codes.length) return null;
   return transaction(db, () => {
-    const insert = db.prepare('INSERT INTO codes VALUES(?,?) ON CONFLICT(code) DO NOTHING');
+    const insert = db.prepare('INSERT INTO codes VALUES(?,?) ON CONFLICT(code,kind) DO NOTHING');
     let added = 0;
     for (const code of codes) added += Number(insert.run(code, kind).changes);
     return { added };
   });
 }
 
-export function adminPage(db: DatabaseSync, hidden: readonly string[] = []) {
+function escape(value: string): string {
+  return value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
+}
+
+export function adminPage(db: DatabaseSync, content: Content, hidden: readonly string[] = []) {
   // Тестовые аккаунты в статистику не попадают.
   const where = hidden.length ? ` WHERE id NOT IN (${hidden.map(() => '?').join(',')})` : '';
   const stats = db.prepare(`SELECT count(*) players,
     count(*) FILTER(WHERE json_array_length(state,'$.endings')>0) finished,
     (SELECT count(*) FROM referrals) invited FROM players${where}`).get(...hidden)!;
-  const pools = ['basic', 'secret'].map(kind => {
-    const row = db.prepare(`SELECT count(*) total,count(g.player) issued FROM codes c
-      LEFT JOIN gifts g ON c.code=g.code WHERE c.kind=?`).get(kind)!;
-    return `<li>${kind}: выдано ${row.issued} из ${row.total}</li>`;
+  const pools = content.rewards.map(reward => {
+    const row = db.prepare(`SELECT count(*) total, count(g.player) issued FROM codes c
+      LEFT JOIN gifts g ON c.code=g.code WHERE c.kind=?`).get(reward.id)!;
+    return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}</li>`;
   });
+  const options = content.rewards.map(reward =>
+    `<option value="${escape(reward.id)}">${escape(reward.title)} — ${reward.price} искр</option>`).join('');
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Статистика</title>
     <h1>Спаси Новый год</h1>
     <p>Игроков: ${stats.players}. Нашли концовку: ${stats.finished}. Приглашено: ${stats.invited}.</p>
     <ul>${pools.join('')}</ul><a id="csv">Скачать CSV</a>
     <h2>Загрузка промокодов</h2>
-    <form><select name="kind"><option>basic</option><option>secret</option></select>
+    <form><select name="kind">${options}</select>
     <label>По одному на строку <textarea name="codes" required></textarea></label>
     <button>Загрузить</button></form><output></output>
     <script>
@@ -54,13 +61,15 @@ export function adminPage(db: DatabaseSync, hidden: readonly string[] = []) {
     </script></html>`;
 }
 
-export function exportCsv(db: DatabaseSync, hidden: readonly string[] = []) {
+export function exportCsv(db: DatabaseSync, content: Content, hidden: readonly string[] = []) {
   const where = hidden.length ? ` WHERE id NOT IN (${hidden.map(() => '?').join(',')})` : '';
+  // id наград проверены валидатором контента: только [a-z0-9-].
+  const ids = content.rewards.map(reward => reward.id);
+  const columns = ids.map(id => `EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='${id}') AS "${id}"`).join(',');
   const rows = db.prepare(`SELECT id, json_extract(state,'$.sparks') sparks,
     json_extract(state,'$.runs') runs, json_array_length(state,'$.endings') endings,
-    json_extract(state,'$.referrals') referrals,
-    EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='basic') basic,
-    EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='secret') secret
+    json_extract(state,'$.referrals') referrals, ${columns}
     FROM players${where} ORDER BY id`).all(...hidden);
-  return ['id,sparks,runs,endings,referrals,basic,secret', ...rows.map(r => Object.values(r).join(','))].join('\r\n');
+  return [['id', 'sparks', 'runs', 'endings', 'referrals', ...ids].join(','),
+    ...rows.map(row => Object.values(row).join(','))].join('\r\n');
 }

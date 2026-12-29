@@ -1,6 +1,6 @@
-import type { Bootstrap, GameAdapter, RewardKind } from '../adapter/types.ts';
+import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
 import { questStatuses, unlocked } from '../core/index.ts';
-import type { EventResult, GameEvent, Quest, StatKey } from '../core/types.ts';
+import type { EventResult, GameEvent, Quest, Reward, StatKey } from '../core/types.ts';
 import { headerScene, illustration } from './illustrations.ts';
 import { beforeStart, needsRefresh } from './refresh.ts';
 import { t } from './strings.ts';
@@ -189,37 +189,36 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     return el('div', 'promo', el('code', '', value), copyButton(value));
   }
 
-  function claim(kind: RewardKind) {
+  function claim(rewardId: string) {
     void request(async () => {
-      const { code } = await adapter.claim(kind);
+      const { code, state, rewards } = await adapter.claim(rewardId);
       if (disposed) return;
-      data = {
-        ...data,
-        codes: { ...data.codes, [kind]: code },
-        rewards: { ...data.rewards, [kind]: 'claimed' },
-      };
+      data = { ...data, state, rewards, codes: { ...data.codes, [rewardId]: code } };
       render('hub', true);
       modal(t.promo, promo(code), ...(data.player.superuser ? [el('p', 'hint', t.testCodeNote)] : []));
     });
   }
 
-  function reward(kind: RewardKind) {
-    const status = data.rewards[kind];
-    const price = data.content.rewards[kind].sparks;
-    const details = el('div', 'details', el('h3', '', `${t[kind]} · ${t.sparks(price)}`));
-    const card = el('article', `reward ${status}`, icon(kind === 'basic' ? '🎁' : '💎', 'badge'), details);
+  function rewardCard(reward: Reward) {
+    const status = data.rewards[reward.id];
+    const details = el('div', 'details',
+      el('h3', '', `${reward.title} · ${t.sparks(reward.price)}`),
+      el('p', '', reward.description));
+    const card = el('article', `reward ${status}`, icon(reward.icon, 'badge'), details);
     if (status === 'locked') {
-      details.append(el('p', '', t.needSparks(Math.max(0, price - data.state.sparks))));
-      const bar = progressBar(Math.round(10 * Math.min(1, data.state.sparks / price)), 10);
+      details.append(el('p', '', t.needSparks(Math.max(0, reward.price - data.state.sparks))));
+      const bar = progressBar(Math.round(10 * Math.min(1, data.state.sparks / reward.price)), 10);
       bar.classList.add('mini');
       details.append(bar);
       card.append(icon('🔒', 'lock'));
     } else if (status === 'available') {
-      details.append(button(t.claim, () => claim(kind), 'secondary'));
-    } else {
-      const code = data.codes?.[kind];
+      details.append(button(t.buy(reward.price), () => claim(reward.id), 'secondary'));
+    } else if (status === 'claimed') {
+      const code = data.codes?.[reward.id];
       details.append(code ? promo(code) : el('p', '', t.claimed));
       if (data.player.superuser) details.append(el('p', '', t.testCodeNote));
+    } else {
+      details.append(el('p', '', t.soldOut));
     }
     return card;
   }
@@ -251,10 +250,25 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       body.append(el('section', 'card quest', el('p', '', t.runs(state.runs))));
     }
 
-    const kinds: RewardKind[] = ['basic', 'secret'];
-    const visibleRewards = kinds.filter(kind => active || data.rewards[kind] === 'claimed');
+    const visibleRewards = content.rewards.filter(reward => active || data.rewards[reward.id] === 'claimed');
     if (visibleRewards.length) {
-      body.append(el('section', 'card rewards', el('h2', '', t.rewards), ...visibleRewards.map(reward)));
+      body.append(el('section', 'card rewards', el('h2', '', t.shop), ...visibleRewards.map(rewardCard)));
+    }
+
+    if (active) {
+      const badges = el('div', 'badges');
+      for (const achievement of content.achievements) {
+        const owned = state.achievements.includes(achievement.id);
+        badges.append(el('div', `badge-item ${owned ? 'owned' : 'locked'}`,
+          icon(achievement.icon, 'mark'),
+          el('strong', '', achievement.title),
+          el('small', '', achievement.description),
+          el('small', '', `+${t.sparks(achievement.sparks)}`)));
+      }
+      body.append(el('section', 'card achievements',
+        el('h2', '', t.achievements),
+        el('p', '', t.achievementsCount(state.achievements.length, content.achievements.length)),
+        badges));
     }
 
     const all = questStatuses(content, state);
@@ -343,13 +357,23 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       }
       body.append(button(t.back, () => render('quest'), 'link'));
     } else if (screen === 'ending' && result?.ending) {
-      const { ending, newEnding, sparksGained, questCompleted, unlockedQuest } = result;
+      const { ending, newEnding, sparksGained, questCompleted, unlockedQuest, achievements } = result;
       const card = el('section', 'card story', art(illustration(ending.art)));
       if (newEnding) card.append(el('strong', 'ribbon', t.newEnding));
       card.append(el('h1', '', ending.title), el('p', '', ending.text), el('strong', 'gain', `+${t.sparks(sparksGained)}`));
       if (questCompleted) card.append(el('p', 'hint', t.questDone));
       if (unlockedQuest) card.append(el('p', 'hint', t.unlocked(questOf(unlockedQuest)?.title ?? '')));
       body.append(card);
+      if (achievements.length > 0) {
+        const fresh = el('section', 'card fresh', el('h2', '', t.newAchievement));
+        for (const achievement of achievements) {
+          fresh.append(el('div', 'badge-item',
+            icon(achievement.icon, 'mark'),
+            el('strong', '', achievement.title),
+            el('small', '', `+${t.sparks(achievement.sparks)}`)));
+        }
+        body.append(fresh);
+      }
       if (data.config.inviteUrl) body.append(button(t.share, () => share(t.shareEnding(ending.title)), 'primary', '↗'));
       body.append(el('div', 'pair', button(t.again, () => send({ type: 'start', questId: quest.id }), 'secondary'), button(t.gallery, () => render('gallery'), 'secondary')));
       body.append(button(t.toQuests, () => render('hub'), 'link'));

@@ -43,7 +43,9 @@ currentScene(content: Content, state: GameState): Scene | null
 availableChoices(content: Content, state: GameState): Choice[]
 questStatuses(content: Content, state: GameState): QuestStatus[]
 applyEvent(content: Content, state: GameState, event: GameEvent): ApplyResult
-rewardEligibility(content: Content, state: GameState): RewardEligibility
+affordable(content: Content, state: GameState): string[]          // id наград, на которые хватает искр
+purchase(content: Content, state: GameState, rewardId: string): PurchaseResult
+holds(content: Content, state: GameState, when: Condition): boolean
 unlocked(choice: Choice, stats: Stats, secret: number): boolean
 validateContent(content: Content): string[]   // список проблем; пустой массив = контент валиден
 ```
@@ -56,11 +58,17 @@ validateContent(content: Content): string[]   // список проблем; п
 - `referral` — начисляется сервером пригласившему: `referrals += 1`, `sparks += sparks.referral`.
 - `availableChoices` отсекает выборы, у которых `requires` не выполнен: каждое заданное поле — минимальный порог.
 - Ошибки `applyEvent` — короткие коды: `not_in_scene`, `unknown_choice`, `choice_locked`, `unknown_quest`, `quest_locked`, `bad_date`, `bad_day`, `already_claimed`, `unknown_event`.
-- `migrateState` переносит сохранённое состояние первой версии (один квест, поля в корне) в текущее и отбрасывает то, чего больше нет в контенте.
+- `migrateState` переносит сохранённое состояние первой версии (один квест, поля в корне) в текущее и отбрасывает то, чего больше нет в контенте. У старых состояний нет `earned` и `achievements`: `earned` считается равным балансу.
+
+Достижения:
+
+- После каждого события `applyEvent` выдаёт достижения, условия которых (`when`) выполнены и которых ещё нет в `state.achievements`. Список выданных приходит в `result.achievements`, их бонусы прибавляются к `result.sparksGained`, `sparks` и `earned`.
+- Условия: `endings`/`secretEndings` — сколько найдено концовок (всех или секретных); `allEndings`/`allSecrets` — все концовки или все секретные концовки набора; `quests` — сколько квестов пройдено полностью; `allQuests`; `questEndings` — сколько концовок конкретного квеста; `streak` — серия дней; `gifts` — сколько подарков дней получено; `referrals` — приглашённые друзья; `earned` — суммарно заработано искр.
+- Покупка награды — `purchase`: списывает `reward.price` с `sparks`, `earned` не уменьшается. Ошибки: `unknown_reward`, `not_enough_sparks`. Промокод выдаёт сервер, ядро про коды ничего не знает.
 
 ## 5. Квесты
 
-Формат квеста, правила текстов и проверка — `docs/content.md`. Список квестов и порядок открытия — `content/content.json`, файлы квестов — `content/quests/<id>.json`. Сервер читает набор при старте и не поднимается, если `validateContent` нашёл проблемы.
+Формат квеста, правила текстов и проверка — `docs/content.md`. Список квестов и порядок открытия — `content/content.json`, файлы квестов — `content/quests/<id>.json`. В манифесте же лежат подарки дней (`daily`), правила искр (`sparks`), магазин (`rewards`) и достижения (`achievements`). Сервер читает набор при старте и не поднимается, если `validateContent` нашёл проблемы.
 
 Иллюстрации сцен, концовок и обложек — по ключам из библиотеки `src/ui/art*.ts`. Неизвестный ключ — без иллюстрации.
 
@@ -70,9 +78,9 @@ validateContent(content: Content): string[]   // список проблем; п
 
 - Ссылку-приглашение (`config.inviteUrl`) собирает сервер. UI не формирует адреса Telegram и не переопределяет адрес API.
 - Повторный `bootstrap()` при открытой сессии идёт по токену (`GET /api/bootstrap`). `initData` перепроверяется только при открытии сессии: он живёт 24 часа, токен — 30 суток.
-- `bootstrap()` — отдаёт контент, состояние, статусы наград, уже полученные промокоды (`codes`) и конфиг. В конфиге есть `startDate`: пока дата сервера раньше него, интерфейс показывает экран «Скоро начнём», а события отклоняются.
+- `bootstrap()` — отдаёт контент, состояние, статусы наград по их id (`rewards`), уже полученные промокоды по id награды (`codes`) и конфиг. В конфиге есть `startDate`: пока дата сервера раньше него, интерфейс показывает экран «Скоро начнём», а события отклоняются.
 - `send(event)` — отправляет событие на сервер и возвращает новое состояние, результат и статусы наград.
-- `claim(kind)` — забирает промокод.
+- `claim(rewardId)` — покупает награду: возвращает промокод, состояние после списания цены и статусы наград.
 - `reset()` — сброс прогресса тестового аккаунта.
 - `share(text, url)` — шаринг в Telegram. `openUrl(url)` — открытие ссылки.
 
@@ -87,7 +95,7 @@ UI не знает, откуда пришли данные, и не ходит �
 | `POST /api/session` | `{ initData, ref? }` | `200 { token, bootstrap }` | `401` неверный `initData`; `403` dev-режим выключен |
 | `GET /api/bootstrap` | — | `200 Bootstrap` | `401` |
 | `POST /api/event` | `{ event: GameEvent }` | `200 EventResponse` | `400 { error }`; `429` |
-| `POST /api/reward/claim` | `{ kind }` | `200 { code }` | `409 { error: 'not_eligible' \| 'already_claimed' \| 'pool_empty' }`; `429` |
+| `POST /api/reward/claim` | `{ reward }` — id награды | `200 { code, state, rewards }` | `400 { error: 'bad_reward' }`; `409 { error: 'not_enough_sparks' \| 'already_claimed' \| 'pool_empty' }`; `429` |
 | `POST /api/reset` | `{}` | `200 Bootstrap` | `403` — аккаунт не тестовый; `401`; `429` |
 | `GET /api/health` | — | `200 { ok: true }` | — |
 | `GET /admin?token=` | — | HTML со статистикой | `403` |
@@ -98,20 +106,23 @@ UI не знает, откуда пришли данные, и не ходит �
 Правила сервера:
 
 - `initData` проверяется по алгоритму Telegram Web App: `secret_key = HMAC_SHA256("WebAppData", BOT_TOKEN)`, `hash = HMAC_SHA256(secret_key, data_check_string)`, `auth_date` не старше 24 часов. Игрок — `user.id` из `initData`.
-- В `bootstrap` сервер отдаёт `codes` — промокоды, которые этот игрок уже получил по каждому виду. Чужие коды не отдаются.
+- В `bootstrap` сервер отдаёт `codes` — промокоды, которые этот игрок уже получил, по id награды. Чужие коды не отдаются.
 - Сервер сам применяет `applyEvent` к состоянию из базы, сам считает дату МСК и день кампании и сам подставляет `questId` по умолчанию для старого клиента (первый квест). Клиенту не доверять ни в чём.
 - При загрузке состояние проходит `migrateState`.
 - Состояние и награды пишутся в SQLite (`node:sqlite`) в одной транзакции.
 - Rate limit: не больше 30 событий в минуту и 10 попыток награды в минуту на игрока.
 - Пока `campaignActive === false`, события игры и выдача наград отклоняются с кодом `campaign_over`.
 - Dev-режим: `DEV_MODE=1` разрешает `POST /api/session` с `{ dev: true, devId }`; в бою переменная равна `0`.
-- Тестовый аккаунт (Telegram ID из `SUPERUSER_IDS`) играет и при неактивной кампании. Его награды — тестовые коды `TEST-BASIC` и `TEST-SECRET` из отдельной таблицы; настоящий пул не затрагивается. `POST /api/reset` сбрасывает его прогресс и тестовые награды. В статистике, выгрузке и напоминаниях такие аккаунты не участвуют.
+- Тестовый аккаунт (Telegram ID из `SUPERUSER_IDS`) играет и при неактивной кампании. Его награды — тестовые коды `TEST-<ID>` из отдельной таблицы; настоящий пул не затрагивается. `POST /api/reset` сбрасывает его прогресс и тестовые награды. В статистике, выгрузке и напоминаниях такие аккаунты не участвуют.
+- Таблицы `codes` и `gifts` хранят `kind` — id награды из `content.rewards`. База первой версии (с ограничением на два вида) переносится на новую схему при старте, коды и выдачи сохраняются.
 
 ## 8. Награды
 
-- `basic` и `secret` доступны, когда на счету не меньше искр, чем указано в `content.rewards`.
-- Пул кодов загружается через админку. Каждый код выдаётся один раз и одному игроку.
-- Игрок получает не больше одного кода каждого вида. Если пул пуст — `pool_empty`. Тестовый аккаунт получает тестовые коды и пул не расходует.
+- Магазин — `content.rewards`: список наград с ценой в искрах. Награда доступна, когда на счету не меньше её цены.
+- Покупка списывает цену с баланса. Каждую награду игрок покупает не больше одного раза.
+- У каждой награды свой пул промокодов, он загружается через админку (`POST /admin/codes?kind=<id>`). Каждый код выдаётся один раз и одному игроку.
+- Статусы награды в `rewards`: `locked` — не хватает искр; `available` — можно купить; `claimed` — код получен; `empty` — искр хватает, но в пуле не осталось кодов. Покупка при пустом пуле — `pool_empty`.
+- Тестовый аккаунт получает тестовые коды и пул не расходует.
 
 ## 9. Бот
 

@@ -20,6 +20,10 @@ test('набор квестов валиден и тексты укладыва�
   assert.deepEqual(content.daily.filter(gift => gift.hint).map(gift => gift.day), [2, 4, 6]);
 });
 
+test('демо-контент валиден', () => {
+  assert.deepEqual(validateContent(demo), []);
+});
+
 const invalid: Record<string, [Content, (c: Content) => void]> = {
   'дубль id сцены': [demo, c => { c.quests[0]!.scenes[1]!.id = 'one'; }],
   'неизвестный next': [demo, c => { c.quests[0]!.scenes[0]!.choices[0]!.next = 'missing'; }],
@@ -41,7 +45,18 @@ const invalid: Record<string, [Content, (c: Content) => void]> = {
   'неизвестный показатель': [demo, c => {
     (c.quests[0]!.scenes[0]!.choices[0]!.effects as Record<string, number>).luck = 2;
   }],
-  'нулевая цена награды': [demo, c => { c.rewards.basic.sparks = 0; }],
+  'нулевая цена награды': [demo, c => { c.rewards[0]!.price = 0; }],
+  'повторный id награды': [demo, c => { c.rewards[1]!.id = c.rewards[0]!.id; }],
+  'больше 12 наград': [demo, c => {
+    for (let i = c.rewards.length; i < 13; i++) c.rewards.push({ ...c.rewards[0]!, id: `reward-${i}` });
+  }],
+  'неизвестный when.type': [demo, c => {
+    (c.achievements[0]!.when as unknown as { type: string }).type = 'unknown';
+  }],
+  'questEndings на несуществующий квест': [demo, c => {
+    const when = c.achievements[1]!.when;
+    if (when.type === 'questEndings') when.quest = 'missing';
+  }],
   'пропуск звена цепочки': [content, c => {
     delete c.quests[0]!.scenes[1]!.choices.find(choice => choice.secretStep === 2)!.requires;
   }],

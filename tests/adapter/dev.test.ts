@@ -9,7 +9,7 @@ test('dev-адаптер проходит квест и выдаёт награ�
   const start = await adapter.bootstrap();
   assert.equal(start.state.questId, null);
   assert.equal(start.state.sparks, 0);
-  assert.deepEqual(start.rewards, { basic: 'locked', secret: 'locked' });
+  assert.deepEqual(start.rewards, { cheap: 'locked', expensive: 'locked' });
   assert.equal(start.config.today, '2027-01-01');
 
   await adapter.send({ type: 'start', questId: 'first' });
@@ -20,19 +20,23 @@ test('dev-адаптер проходит квест и выдаёт награ�
   assert.equal(finish.result.newEnding, true);
   assert.equal(finish.result.ending?.id, 'first_secret');
   assert.equal(finish.result.unlockedQuest, 'second');
-  assert.equal(finish.state.sparks, 12 + 10 + 80 + 25);
+  assert.equal(finish.state.sparks, 12 + 10 + 80 + 25 + 20);
   assert.equal(finish.state.sceneId, null);
-  assert.deepEqual(finish.rewards, { basic: 'available', secret: 'locked' });
+  assert.deepEqual(finish.rewards, { cheap: 'available', expensive: 'locked' });
 
-  const claimed = await adapter.claim('basic');
-  assert.match(claimed.code, /^DEV-BASIC-/);
+  const claimed = await adapter.claim('cheap');
+  assert.match(claimed.code, /^DEV-CHEAP-/);
+  assert.equal(claimed.state.sparks, finish.state.sparks - 100);
+  assert.equal(claimed.rewards.cheap, 'claimed');
+  assert.equal(claimed.rewards.expensive, 'locked');
 
   const after = await adapter.bootstrap();
-  assert.equal(after.rewards.basic, 'claimed');
-  assert.equal(after.codes?.basic, claimed.code);
+  assert.equal(after.rewards.cheap, 'claimed');
+  assert.equal(after.codes?.cheap, claimed.code);
 
-  await assert.rejects(adapter.claim('basic'), /already_claimed/);
-  await assert.rejects(adapter.claim('secret'), /not_eligible/);
+  await assert.rejects(adapter.claim('cheap'), /already_claimed/);
+  await assert.rejects(adapter.claim('expensive'), /not_enough_sparks/);
+  await assert.rejects(adapter.claim('unknown'), /unknown_reward/);
 });
 
 test('dev-адаптер отклоняет неизвестный выбор, закрытый квест и повторный подарок дня', async () => {
@@ -52,11 +56,11 @@ test('dev-адаптер сбрасывает прогресс', async () => {
   await adapter.send({ type: 'start', questId: 'first' });
   await adapter.send({ type: 'choose', choiceId: 'kind' });
   await adapter.send({ type: 'choose', choiceId: 'secret' });
-  await adapter.claim('basic');
+  await adapter.claim('cheap');
 
   const fresh = await adapter.reset?.();
   assert.equal(fresh?.state.sparks, 0);
   assert.deepEqual(fresh?.state.endings, []);
-  assert.deepEqual(fresh?.rewards, { basic: 'locked', secret: 'locked' });
+  assert.deepEqual(fresh?.rewards, { cheap: 'locked', expensive: 'locked' });
   assert.equal(fresh?.codes, undefined);
 });

@@ -34,7 +34,7 @@ function fakeApi(): FakeApi {
       return {} as never;
     },
     async claim() {
-      return { code: 'X' };
+      return { code: 'X', state: {} as never, rewards: {} };
     },
     async reset() {
       return {} as never;

@@ -86,8 +86,42 @@ export interface Content {
   quests: Quest[];
   daily: DailyGift[];
   sparks: Sparks;
-  /** Цена промокодов в искрах. */
-  rewards: { basic: { sparks: number }; secret: { sparks: number } };
+  /** Магазин наград: каждый пункт выдаёт промокод из своего пула. */
+  rewards: Reward[];
+  achievements: Achievement[];
+}
+
+export interface Reward {
+  id: string;
+  title: string;
+  description: string;
+  /** Цена в искрах. */
+  price: number;
+  /** Эмодзи для карточки. */
+  icon: string;
+}
+
+export type Condition =
+  | { type: 'endings'; count: number }
+  | { type: 'secretEndings'; count: number }
+  | { type: 'allEndings' }
+  | { type: 'allSecrets' }
+  | { type: 'quests'; count: number }
+  | { type: 'allQuests' }
+  | { type: 'questEndings'; quest: string; count: number }
+  | { type: 'streak'; days: number }
+  | { type: 'gifts'; days: number }
+  | { type: 'referrals'; count: number }
+  | { type: 'earned'; sparks: number };
+
+export interface Achievement {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  /** Искры за получение. */
+  sparks: number;
+  when: Condition;
 }
 
 export interface DailyState {
@@ -112,9 +146,14 @@ export interface GameState {
   /** Текущая сцена; null — игрок не в забеге. */
   sceneId: string | null;
   stats: Stats;
+  /** Текущий баланс искр. */
   sparks: number;
+  /** Всего заработано искр, включая бонусы достижений. */
+  earned: number;
   /** id найденных концовок всех квестов, в порядке открытия, без повторов. */
   endings: string[];
+  /** id полученных достижений. */
+  achievements: string[];
   quests: Record<string, QuestProgress>;
   /** Завершённые забеги всех квестов. */
   runs: number;
@@ -145,16 +184,17 @@ export interface EventResult {
   questCompleted: boolean;
   /** id квеста, который открылся этим событием. */
   unlockedQuest: string | null;
+  /** Достижения, полученные этим событием. */
+  achievements: Achievement[];
 }
 
 export type ApplyResult =
   | { ok: true; state: GameState; result: EventResult }
   | { ok: false; error: string };
 
-export interface RewardEligibility {
-  basic: boolean;
-  secret: boolean;
-}
+export type PurchaseResult =
+  | { ok: true; state: GameState; reward: Reward }
+  | { ok: false; error: 'unknown_reward' | 'not_enough_sparks' };
 
 export interface QuestStatus {
   id: string;

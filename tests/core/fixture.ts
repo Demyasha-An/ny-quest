@@ -73,5 +73,13 @@ export const demo: Content = {
   ],
   daily: [{ day: 1, sparks: 20 }, { day: 2, sparks: 30 }],
   sparks: { newEnding: 25, repeatEnding: 10, questComplete: 100, streakBonus: 5, maxStreakBonusSteps: 2, referral: 30 },
-  rewards: { basic: { sparks: 100 }, secret: { sparks: 300 } },
+  rewards: [
+    { id: 'cheap', title: 'Дешёвая награда', description: 'Награда за сто искр', price: 100, icon: '🎁' },
+    { id: 'expensive', title: 'Дорогая награда', description: 'Награда за триста искр', price: 300, icon: '💎' },
+  ],
+  achievements: [
+    { id: 'first-ending', title: 'Первая концовка', description: 'Найти первую концовку', icon: '🎄', sparks: 20, when: { type: 'endings', count: 1 } },
+    { id: 'first-quest', title: 'Первый квест', description: 'Найти все концовки первого квеста', icon: '⭐', sparks: 40, when: { type: 'questEndings', quest: 'first', count: 4 } },
+    { id: 'rich', title: 'Богач', description: 'Заработать двести искр', icon: '✨', sparks: 50, when: { type: 'earned', sparks: 200 } },
+  ],
 };

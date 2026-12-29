@@ -14,7 +14,13 @@ import type { Content } from '../../src/core/index.ts';
 
 const content = loadContent();
 /** Набор с дешёвыми наградами: хватает одного-двух забегов. */
-const cheap: Content = { ...content, rewards: { basic: { sparks: 100 }, secret: { sparks: 300 } } };
+const cheap: Content = {
+  ...content,
+  rewards: [
+    { id: 'basic', title: 'Скидка 20%', description: 'Промокод на скидку 20%.', price: 100, icon: '🎟️' },
+    { id: 'secret', title: 'Скидка 30%', description: 'Промокод на скидку 30%.', price: 300, icon: '💎' },
+  ],
+};
 
 const ROUTES = {
   secret: ['mittens', 'tea', 'hares', 'glasses', 'bell'],
@@ -58,8 +64,8 @@ async function setup(t: TestContext, custom: Content = content) {
   const login = (devId: string, ref?: string) => json('/api/session', { dev: true, devId, ref });
   const bootstrap = (token: string) => json('/api/bootstrap', undefined, token);
   const event = (token: string, value: unknown, status = 200) => json('/api/event', { event: value }, token, status);
-  const claim = (token: string, kind: 'basic' | 'secret', status = 409) =>
-    json('/api/reward/claim', { kind }, token, status);
+  const claim = (token: string, reward: string, status = 409) =>
+    json('/api/reward/claim', { reward }, token, status);
 
   async function run(token: string, questId: string, choices: string[]) {
     await event(token, { type: 'start', questId });
@@ -95,18 +101,34 @@ test('Daily ignores client date and day, rejects repeats', async t => {
 test('Gift issuance by sparks, empty pool and private codes on both bootstrap routes', async t => {
   const s = await setup(t, cheap);
   const { token } = await s.login('one');
-  assert.equal((await s.claim(token, 'basic')).error, 'not_eligible');
-  await s.run(token, 'tower', ROUTES.secret);
+  assert.equal((await s.claim(token, 'basic')).error, 'not_enough_sparks');
+  assert.equal((await s.claim(token, 'nope', 400)).error, 'bad_reward');
+  const finished = await s.run(token, 'tower', ROUTES.secret);
+  assert.equal(finished.state.sparks, 228);
+  const beforePool = await s.bootstrap(token);
+  assert.equal(beforePool.rewards.basic, 'empty');
+  assert.equal(beforePool.rewards.secret, 'locked');
+  assert.equal((await s.claim(token, 'basic')).error, 'pool_empty');
+
   const codes = `/admin/codes?token=${s.cfg.adminToken}`;
   assert.deepEqual(await s.json(`${codes}&kind=basic`, 'TEST-A\nTEST-A\n'), { added: 1 });
   assert.deepEqual(await s.json(`${codes}&kind=secret`, 'TEST-S\n'), { added: 1 });
-  assert.deepEqual(await s.claim(token, 'basic', 200), { code: 'TEST-A' });
+  const claimed = await s.claim(token, 'basic', 200);
+  assert.equal(claimed.code, 'TEST-A');
+  assert.equal(claimed.state.sparks, 228 - 100);
+  assert.deepEqual(claimed.rewards, { basic: 'claimed', secret: 'locked' });
   assert.equal((await s.claim(token, 'basic')).error, 'already_claimed');
-  assert.equal((await s.claim(token, 'secret')).error, 'not_eligible');
+  assert.equal((await s.claim(token, 'secret')).error, 'not_enough_sparks');
   for (const route of [ROUTES.warm, ROUTES.rush]) await s.run(token, 'tower', route);
-  assert.equal((await s.claim(token, 'secret')).error, 'not_eligible');
+  assert.equal((await s.claim(token, 'secret')).error, 'not_enough_sparks');
   await s.run(token, 'tower', ROUTES.surprise);
-  assert.deepEqual(await s.claim(token, 'secret', 200), { code: 'TEST-S' });
+  const beforeSecret = (await s.bootstrap(token)).state.sparks;
+  assert.equal(beforeSecret, 313);
+  const secretClaim = await s.claim(token, 'secret', 200);
+  assert.equal(secretClaim.code, 'TEST-S');
+  assert.equal(secretClaim.state.sparks, beforeSecret - 300);
+  assert.equal(secretClaim.rewards.basic, 'claimed');
+  assert.equal(secretClaim.rewards.secret, 'claimed');
   const expected = { basic: 'TEST-A', secret: 'TEST-S' };
   assert.deepEqual((await s.bootstrap(token)).codes, expected);
   assert.deepEqual((await s.login('one')).bootstrap.codes, expected);
@@ -114,6 +136,9 @@ test('Gift issuance by sparks, empty pool and private codes on both bootstrap ro
   const other = await s.login('two');
   assert.deepEqual(other.bootstrap.codes, {});
   await s.run(other.token, 'tower', ROUTES.secret);
+  const otherBootstrap = await s.bootstrap(other.token);
+  assert.equal(otherBootstrap.rewards.basic, 'empty');
+  assert.equal(otherBootstrap.rewards.secret, 'locked');
   assert.equal((await s.claim(other.token, 'basic')).error, 'pool_empty');
   assert.deepEqual((await s.bootstrap(other.token)).codes, {});
 });
@@ -136,7 +161,9 @@ test('Referral only on first registration, never self or client event', async t 
   await s.event(host.token, { type: 'referral' }, 400);
   const { state } = await s.bootstrap(host.token);
   assert.equal(state.referrals, 1);
-  assert.equal(state.sparks, content.sparks.referral);
+  // 30 за приглашение и 50 за достижение.
+  assert.equal(state.sparks, content.sparks.referral + content.achievements.find(a => a.id === 'friend-1')!.sparks);
+  assert.deepEqual(state.achievements, ['friend-1']);
 });
 
 test('Inactive campaign blocks events and codes', async t => {
@@ -188,14 +215,22 @@ test('Тестовый аккаунт играет до старта, получ
   s.advance();
   assert.equal((await s.event(boss.token, { type: 'claimDaily' })).result.gift.day, 1);
 
-  assert.deepEqual(await s.claim(boss.token, 'basic', 200), { code: 'TEST-BASIC' });
-  assert.deepEqual(await s.claim(boss.token, 'secret', 200), { code: 'TEST-SECRET' });
+  const beforeBasic = (await s.bootstrap(boss.token)).state.sparks;
+  const claimedBasic = await s.claim(boss.token, 'basic', 200);
+  assert.equal(claimedBasic.code, 'TEST-BASIC');
+  assert.equal(claimedBasic.state.sparks, beforeBasic - 100);
+  assert.equal(claimedBasic.rewards.basic, 'claimed');
+  const beforeSecret = claimedBasic.state.sparks;
+  const claimedSecret = await s.claim(boss.token, 'secret', 200);
+  assert.equal(claimedSecret.code, 'TEST-SECRET');
+  assert.equal(claimedSecret.state.sparks, beforeSecret - 300);
+  assert.equal(claimedSecret.rewards.secret, 'claimed');
   assert.equal((await s.claim(boss.token, 'basic', 409)).error, 'already_claimed');
   assert.deepEqual((await s.bootstrap(boss.token)).codes, { basic: 'TEST-BASIC', secret: 'TEST-SECRET' });
 
   const page = await (await s.http(`/admin?token=${s.cfg.adminToken}`)).text();
-  assert.match(page, /basic: выдано 0 из 1/);
-  assert.match(page, /secret: выдано 0 из 1/);
+  assert.match(page, /\(basic\): выдано 0 из 1/);
+  assert.match(page, /\(secret\): выдано 0 из 1/);
   assert.match(page, /Игроков: 0/);
   const csv = await (await s.http(`/admin/export.csv?token=${s.cfg.adminToken}`)).text();
   assert.equal(csv.trim(), 'id,sparks,runs,endings,referrals,basic,secret');

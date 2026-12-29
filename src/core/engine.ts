@@ -1,5 +1,5 @@
 import type {
-  ApplyResult, Choice, Content, EventResult, GameEvent, GameState, Quest, QuestStatus, RewardEligibility, Scene, Stats,
+  Achievement, ApplyResult, Choice, Condition, Content, EventResult, GameEvent, GameState, PurchaseResult, Quest, QuestStatus, Scene, Stats,
 } from './types.ts';
 
 export function getQuest(content: Content, id: string | null): Quest | null {
@@ -45,11 +45,70 @@ export function questStatuses(content: Content, state: GameState): QuestStatus[]
   });
 }
 
-export function rewardEligibility(content: Content, state: GameState): RewardEligibility {
-  return {
-    basic: state.sparks >= content.rewards.basic.sparks,
-    secret: state.sparks >= content.rewards.secret.sparks,
-  };
+/** id наград, на которые хватает искр. */
+export function affordable(content: Content, state: GameState): string[] {
+  return content.rewards.filter(reward => reward.price <= state.sparks).map(reward => reward.id);
+}
+
+/** Покупка награды: списывает цену с баланса. Промокод выдаёт сервер. */
+export function purchase(content: Content, state: GameState, rewardId: string): PurchaseResult {
+  const reward = content.rewards.find(item => item.id === rewardId);
+  if (!reward) return { ok: false, error: 'unknown_reward' };
+  if (state.sparks < reward.price) return { ok: false, error: 'not_enough_sparks' };
+  return { ok: true, reward, state: { ...state, sparks: state.sparks - reward.price } };
+}
+
+function secretEndings(content: Content, state: GameState): number {
+  return content.quests.reduce((sum, quest) =>
+    sum + quest.endings.filter(ending => ending.secret && state.endings.includes(ending.id)).length, 0);
+}
+
+/** Выполнено ли условие достижения. */
+export function holds(content: Content, state: GameState, when: Condition): boolean {
+  switch (when.type) {
+    case 'endings':
+      return state.endings.length >= when.count;
+    case 'secretEndings':
+      return secretEndings(content, state) >= when.count;
+    case 'allEndings':
+      return content.quests.every(quest => quest.endings.every(ending => state.endings.includes(ending.id)));
+    case 'allSecrets':
+      return content.quests.every(quest => quest.endings.filter(ending => ending.secret).every(ending => state.endings.includes(ending.id)));
+    case 'quests':
+      return questStatuses(content, state).filter(status => status.completed).length >= when.count;
+    case 'allQuests':
+      return questStatuses(content, state).every(status => status.completed);
+    case 'questEndings': {
+      const quest = getQuest(content, when.quest);
+      return !!quest && quest.endings.filter(ending => state.endings.includes(ending.id)).length >= when.count;
+    }
+    case 'streak':
+      return state.daily.streak >= when.days;
+    case 'gifts':
+      return state.daily.days >= when.days;
+    case 'referrals':
+      return state.referrals >= when.count;
+    case 'earned':
+      return state.earned >= when.sparks;
+  }
+}
+
+/** Выдаёт достижения, условия которых выполнены, и начисляет их бонусы. */
+function grantAchievements(content: Content, next: GameState, result: EventResult): void {
+  const owned = new Set(next.achievements);
+  const fresh: Achievement[] = [];
+  for (const achievement of content.achievements) {
+    if (owned.has(achievement.id) || !holds(content, next, achievement.when)) continue;
+    owned.add(achievement.id);
+    fresh.push(achievement);
+  }
+  if (!fresh.length) return;
+  next.achievements = [...owned];
+  result.achievements = fresh;
+  const bonus = fresh.reduce((sum, achievement) => sum + achievement.sparks, 0);
+  result.sparksGained += bonus;
+  next.sparks += bonus;
+  next.earned += bonus;
 }
 
 function validDate(date: string): boolean {
@@ -62,7 +121,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
   const next: GameState = { ...state, quests: { ...state.quests } };
   const result: EventResult = {
     sparksGained: 0, ending: null, newEnding: false, gift: null, secretAdvanced: false,
-    finished: false, questCompleted: false, unlockedQuest: null,
+    finished: false, questCompleted: false, unlockedQuest: null, achievements: [],
   };
 
   switch (event.type) {
@@ -153,5 +212,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       return { ok: false, error: 'unknown_event' };
   }
   next.sparks = state.sparks + result.sparksGained;
+  next.earned = state.earned + result.sparksGained;
+  grantAchievements(content, next, result);
   return { ok: true, state: next, result };
 }

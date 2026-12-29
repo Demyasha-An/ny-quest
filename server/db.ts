@@ -21,11 +21,10 @@ export function openDb(path: string) {
       host TEXT NOT NULL REFERENCES players(id), CHECK(guest<>host)
     );
     CREATE TABLE IF NOT EXISTS codes(
-      code TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('basic','secret')),
-      UNIQUE(code,kind)
+      code TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(code,kind)
     );
     CREATE TABLE IF NOT EXISTS gifts(
-      player TEXT REFERENCES players(id), kind TEXT NOT NULL, code TEXT UNIQUE NOT NULL,
+      player TEXT NOT NULL REFERENCES players(id), kind TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
       PRIMARY KEY(player,kind), FOREIGN KEY(code,kind) REFERENCES codes(code,kind)
     );
     CREATE TABLE IF NOT EXISTS chats(
@@ -37,7 +36,36 @@ export function openDb(path: string) {
     );
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+  migrateCodes(db);
   return db;
+}
+
+/**
+ * Первая версия держала в codes только два вида промокодов (basic, secret).
+ * Магазин наград шире: переносим существующие коды в таблицу без этого ограничения.
+ */
+function migrateCodes(db: DatabaseSync) {
+  const sql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='codes'").get()?.sql ?? '');
+  if (!/CHECK\s*\(\s*kind\s+IN/i.test(sql)) return;
+  db.exec(`
+    PRAGMA foreign_keys=OFF;
+    CREATE TABLE codes_v2(
+      code TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(code,kind)
+    );
+    CREATE TABLE gifts_v2(
+      player TEXT NOT NULL REFERENCES players(id), kind TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
+      PRIMARY KEY(player,kind), FOREIGN KEY(code,kind) REFERENCES codes_v2(code,kind)
+    );
+    INSERT OR IGNORE INTO codes_v2 SELECT code,kind FROM codes;
+    INSERT OR IGNORE INTO gifts_v2 SELECT player,kind,code FROM gifts;
+    DROP TABLE gifts;
+    DROP TABLE codes;
+    ALTER TABLE codes_v2 RENAME TO codes;
+    ALTER TABLE gifts_v2 RENAME TO gifts;
+    PRAGMA foreign_keys=ON;
+  `);
+  const broken = db.prepare('PRAGMA foreign_key_check').all();
+  if (broken.length) throw new Error('Broken foreign keys after codes migration');
 }
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

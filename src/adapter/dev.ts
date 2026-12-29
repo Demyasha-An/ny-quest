@@ -1,6 +1,6 @@
-import { applyEvent, createInitialState, rewardEligibility } from '../core/index.ts';
+import { affordable, applyEvent, createInitialState, purchase } from '../core/index.ts';
 import type { Content, GameEvent, GameState } from '../core/types.ts';
-import type { Bootstrap, EventResponse, GameAdapter, RewardKind, RewardState } from './types.ts';
+import type { Bootstrap, ClaimResponse, EventResponse, GameAdapter, RewardState } from './types.ts';
 
 export interface DevAdapterOptions {
   content: Content;
@@ -39,14 +39,15 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
   const campaignActive = options.campaignActive ?? dayNumber >= 1;
 
   let state: GameState = createInitialState(content);
-  const codes: Partial<Record<RewardKind, string>> = {};
-  const claimed = new Set<RewardKind>();
+  const codes: Record<string, string> = {};
+  const claimed = new Set<string>();
 
-  function rewards(): Record<RewardKind, RewardState> {
-    const eligibility = rewardEligibility(content, state);
-    const status = (kind: RewardKind, eligible: boolean): RewardState =>
-      claimed.has(kind) ? 'claimed' : eligible ? 'available' : 'locked';
-    return { basic: status('basic', eligibility.basic), secret: status('secret', eligibility.secret) };
+  function rewards(): Record<string, RewardState> {
+    const can = new Set(affordable(content, state));
+    return Object.fromEntries(content.rewards.map(reward => [
+      reward.id,
+      claimed.has(reward.id) ? 'claimed' : can.has(reward.id) ? 'available' : 'locked',
+    ]));
   }
 
   function bootstrap(): Bootstrap {
@@ -71,19 +72,23 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
       state = applied.state;
       return { state, result: applied.result, rewards: rewards() };
     },
-    async claim(kind: RewardKind) {
-      const status = rewards()[kind];
-      if (status === 'locked') throw new Error('not_eligible');
+    async claim(rewardId: string): Promise<ClaimResponse> {
+      const status = rewards()[rewardId];
+      if (status === undefined) throw new Error('unknown_reward');
+      if (status === 'locked') throw new Error('not_enough_sparks');
       if (status === 'claimed') throw new Error('already_claimed');
-      claimed.add(kind);
-      const code = `DEV-${kind.toUpperCase()}-0001`;
-      codes[kind] = code;
-      return { code };
+      const bought = purchase(content, state, rewardId);
+      if (!bought.ok) throw new Error(bought.error);
+      state = bought.state;
+      claimed.add(rewardId);
+      const code = `DEV-${rewardId.toUpperCase()}-0001`;
+      codes[rewardId] = code;
+      return { code, state, rewards: rewards() };
     },
     async reset() {
       state = createInitialState(content);
       claimed.clear();
-      for (const kind of Object.keys(codes) as RewardKind[]) delete codes[kind];
+      for (const id of Object.keys(codes)) delete codes[id];
       return bootstrap();
     },
     share(text, url) {

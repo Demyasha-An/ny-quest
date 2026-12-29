@@ -1,7 +1,11 @@
 import type { Content, EventResult, GameEvent, GameState } from '../core/types.ts';
 
-export type RewardKind = 'basic' | 'secret';
-export type RewardState = 'locked' | 'available' | 'claimed';
+/**
+ * Состояние награды магазина:
+ * locked — не хватает искр; available — можно забрать; claimed — код уже получен;
+ * empty — искр хватает, но промокоды этого вида закончились.
+ */
+export type RewardState = 'locked' | 'available' | 'claimed' | 'empty';
 
 export interface Player {
   id: string;
@@ -29,16 +33,24 @@ export interface Bootstrap {
   player: Player;
   content: Content;
   state: GameState;
-  rewards: Record<RewardKind, RewardState>;
-  /** Промокоды, которые игрок уже получил. */
-  codes?: Partial<Record<RewardKind, string>>;
+  /** Состояние каждой награды магазина по её id. */
+  rewards: Record<string, RewardState>;
+  /** Промокоды, которые игрок уже получил, по id награды. */
+  codes?: Record<string, string>;
   config: GameConfig;
 }
 
 export interface EventResponse {
   state: GameState;
   result: EventResult;
-  rewards: Record<RewardKind, RewardState>;
+  rewards: Record<string, RewardState>;
+}
+
+export interface ClaimResponse {
+  code: string;
+  /** Состояние после списания цены. */
+  state: GameState;
+  rewards: Record<string, RewardState>;
 }
 
 /** Всё, что зависит от окружения. Игра знает только этот интерфейс. */
@@ -46,7 +58,8 @@ export interface GameAdapter {
   readonly kind: 'telegram' | 'dev';
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
-  claim(kind: RewardKind): Promise<{ code: string }>;
+  /** Покупка награды за искры: списывает цену и выдаёт промокод. */
+  claim(rewardId: string): Promise<ClaimResponse>;
   /** Сброс прогресса игрока; доступен тестовому аккаунту. */
   reset?(): Promise<Bootstrap>;
   share(text: string, url: string): void;
