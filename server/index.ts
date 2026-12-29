@@ -1,15 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { validateContent } from '../src/core/index.ts';
-import type { Content } from '../src/core/types.ts';
 import { createBot } from '../bot/index.ts';
 import { api } from './api.ts';
 import { config } from './config.ts';
+import { loadContent } from './content.ts';
 import { openDb } from './db.ts';
 
 const cfg = config();
-const content: Content = JSON.parse(readFileSync(cfg.contentPath, 'utf8'));
-const problems = validateContent(content);
-if (problems.length) throw new Error(`Invalid content:\n${problems.join('\n')}`);
+const content = loadContent(cfg.contentDir);
 if (cfg.days > content.daily.length) throw new Error('CAMPAIGN_DAYS exceeds number of daily gifts');
 const db = openDb(cfg.dbPath);
 const server = api(cfg, db, content);

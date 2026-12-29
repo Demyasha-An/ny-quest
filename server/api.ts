@@ -7,7 +7,7 @@ import type { Bootstrap, EventResponse } from '../src/adapter/types.ts';
 import type { Config } from './config.ts';
 import { campaign } from './config.ts';
 import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
-import { loadPlayer, register, save, transaction } from './db.ts';
+import { loadGame, register, save, transaction } from './db.ts';
 import { claim, isKind, rewards, testClaim, testRewards } from './rewards.ts';
 import { addCodes, adminAllowed, adminPage, exportCsv } from './admin.ts';
 import { serveStatic } from './static.ts';
@@ -40,9 +40,13 @@ function limiter() {
   };
 }
 
-function clientEvent(value: unknown, today: string, day: number): GameEvent | null {
+function clientEvent(value: unknown, today: string, day: number, defaultQuest: string): GameEvent | null {
   if (!value || typeof value !== 'object' || !('type' in value)) return null;
-  if (value.type === 'start') return { type: 'start' };
+  if (value.type === 'start') {
+    // Старый клиент присылает start без квеста — открываем первый.
+    const questId = 'questId' in value && typeof value.questId === 'string' ? value.questId : defaultQuest;
+    return { type: 'start', questId };
+  }
   if (value.type === 'claimDaily') return { type: 'claimDaily', date: today, day };
   if (value.type === 'choose' && 'choiceId' in value && typeof value.choiceId === 'string')
     return { type: 'choose', choiceId: value.choiceId };
@@ -97,7 +101,7 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
     const now = clock();
     const { today, day, campaignActive } = campaign(cfg, now);
     function bootstrap(id: string): Bootstrap {
-      const { state, player, referralCode } = loadPlayer(db, id)!;
+      const { state, player, referralCode } = loadGame(db, id, content)!;
       const superuser = isSuper(id);
       const gifts = db.prepare(superuser
         ? 'SELECT kind,code FROM test_claims WHERE player=?'
@@ -128,7 +132,7 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
       return fail(404, 'not_found');
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
     const id = bearer && verifySession(bearer, cfg.secret, now);
-    if (!id || (!cfg.dev && id.startsWith('dev:')) || !loadPlayer(db, id)) return fail(401, 'unauthorized');
+    if (!id || (!cfg.dev && id.startsWith('dev:')) || !loadGame(db, id, content)) return fail(401, 'unauthorized');
     if (route === 'GET /api/bootstrap') return json(200, bootstrap(id));
     const superuser = isSuper(id);
     const eventRoute = route === 'POST /api/event';
@@ -147,19 +151,20 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
       const kind = data.kind;
       if (!isKind(kind)) return fail(400, 'bad_kind');
       const result = transaction(db, () => {
-        const state = loadPlayer(db, id)!.state;
+        const state = loadGame(db, id, content)!.state;
         return superuser ? testClaim(db, content, id, state, kind) : claim(db, content, id, state, kind);
       });
       return json('error' in result ? 409 : 200, result);
     }
-    const event = clientEvent(data.event, today, superuser ? day || 1 : day);
+    const event = clientEvent(data.event, today, superuser ? day || 1 : day, content.quests[0]!.id);
     if (!event) return fail(400, 'unknown_event');
     const response = transaction(db, () => {
-      const result = applyEvent(content, loadPlayer(db, id)!.state, event);
+      const result = applyEvent(content, loadGame(db, id, content)!.state, event);
       if (!result.ok) return { error: result.error };
       save(db, id, result.state);
       return {
-        state: result.state, result: result.result, rewards: rewards(db, content, id, result.state),
+        state: result.state, result: result.result,
+        rewards: superuser ? testRewards(db, content, id, result.state) : rewards(db, content, id, result.state),
       } satisfies EventResponse;
     });
     json('error' in response ? 400 : 200, response);

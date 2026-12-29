@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { applyEvent, createInitialState } from '../src/core/index.ts';
+import { applyEvent, createInitialState, migrateState } from '../src/core/index.ts';
 import type { Content, GameState } from '../src/core/types.ts';
 import type { Player } from '../src/adapter/types.ts';
 
@@ -62,6 +62,12 @@ export function loadPlayer(db: DatabaseSync, id: string) {
   };
 }
 
+/** Игрок с состоянием, приведённым к текущей версии контента. */
+export function loadGame(db: DatabaseSync, id: string, content: Content) {
+  const loaded = loadPlayer(db, id);
+  return loaded ? { ...loaded, state: migrateState(content, loaded.state) } : null;
+}
+
 export function save(db: DatabaseSync, id: string, state: GameState) {
   db.prepare('UPDATE players SET state=? WHERE id=?').run(JSON.stringify(state), id);
 }
@@ -85,7 +91,7 @@ export function register(db: DatabaseSync, content: Content, player: Player, ref
   const host = db.prepare('SELECT id FROM players WHERE ref=? AND id<>?').get(code, id);
   if (!host) return;
   const hostId = String(host.id);
-  const result = applyEvent(content, loadPlayer(db, hostId)!.state, { type: 'referral' });
+  const result = applyEvent(content, loadGame(db, hostId, content)!.state, { type: 'referral' });
   if (!result.ok) throw new Error('Referral failed');
   db.prepare('INSERT INTO referrals VALUES(?,?)').run(id, hostId);
   save(db, hostId, result.state);

@@ -25,7 +25,7 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     secret: required('SESSION_SECRET', randomBytes(32).toString('hex')),
     adminToken: required('ADMIN_TOKEN'),
     dbPath: env.DB_PATH || './data/ny-quest.db',
-    contentPath: env.CONTENT_PATH || './content/quest.json',
+    contentDir: env.CONTENT_DIR || './content',
     days: integer('CAMPAIGN_DAYS', 8, 1, 366),
     drawAt: env.DRAW_AT || '2027-01-08T20:00:00+03:00',
     reminderHour: integer('REMINDER_HOUR_MSK', 12, 0, 23),

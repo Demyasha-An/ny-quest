@@ -7,10 +7,14 @@ import { createTelegramAdapter, readInitData } from './adapter/telegram.ts';
 import type { Content } from './core/types.ts';
 import { resolveMode } from './mode.ts';
 import { mount } from './ui/index.ts';
-import raw from '../content/quest.json' with { type: 'json' };
+import raw from '../content/content.json' with { type: 'json' };
+import tower from '../content/quests/tower.json' with { type: 'json' };
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Не найден контейнер #app');
+
+// Локальный режим без сервера получает только первый квест; полный набор — через сервер.
+const devContent = { ...raw, quests: [tower] } as unknown as Content;
 
 const params = new URLSearchParams(location.search);
 const start = params.get('start');
@@ -21,7 +25,7 @@ if (__DEV__ && mode === 'dev-local') {
   // Отладочная сборка: состояние в памяти, награды — заглушки.
   // ?start=YYYY-MM-DD показывает игру до даты старта, ?super=1 — интерфейс тестового аккаунта.
   mount(root, createDevAdapter({
-    content: raw as Content,
+    content: devContent,
     ...(start ? { startDate: start } : {}),
     ...(params.get('super') ? { superuser: true } : {}),
   }));

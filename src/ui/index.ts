@@ -1,7 +1,9 @@
 import type { Bootstrap, GameAdapter, RewardKind } from '../adapter/types.ts';
-import type { EventResult, GameEvent, StatKey } from '../core/types.ts';
-import { t } from './strings.ts';
+import { questStatuses, unlocked } from '../core/index.ts';
+import type { EventResult, GameEvent, Quest, StatKey } from '../core/types.ts';
+import { headerScene, illustration } from './illustrations.ts';
 import { beforeStart, needsRefresh } from './refresh.ts';
+import { t } from './strings.ts';
 import './styles.css';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...children: (Node | string)[]) {
@@ -17,15 +19,13 @@ function icon(text: string, cls = '') {
   return node;
 }
 
-function landscape() {
-  const forest = el('div', 'forest');
-  forest.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 7; i++) {
-    const pine = el('i', 'pine', el('i'), el('i'), el('i'));
-    if (i === 3) pine.append(icon('★', 'star'));
-    forest.append(pine);
-  }
-  return forest;
+/** Иллюстрация из библиотеки: разметка статична, пользовательских данных в ней нет. */
+function art(markup: string, cls = ''): Node {
+  if (!markup) return document.createDocumentFragment();
+  const box = el('div', cls ? `art ${cls}` : 'art');
+  box.innerHTML = markup;
+  box.setAttribute('aria-hidden', 'true');
+  return box;
 }
 
 function clock(at: string, label = t.draw, done = t.drawn) {
@@ -37,6 +37,12 @@ function clock(at: string, label = t.draw, done = t.drawn) {
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(date));
+}
+
+function progressBar(found: number, total: number) {
+  const bar = el('div', 'progress');
+  for (let i = 0; i < total; i++) bar.append(el('i', i < found ? 'found' : ''));
+  return bar;
 }
 
 async function copy(value: string, parent: HTMLElement) {
@@ -60,7 +66,7 @@ async function copy(value: string, parent: HTMLElement) {
   }
 }
 
-type Screen = 'hub' | 'scene' | 'ending' | 'gallery';
+type Screen = 'hub' | 'quest' | 'scene' | 'ending' | 'gallery';
 const stats: [StatKey, string][] = [['warmth', '🔥'], ['time', '⏳'], ['wit', '💡']];
 
 export function mount(container: HTMLElement, adapter: GameAdapter): () => void {
@@ -78,7 +84,10 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
   let timer: number | undefined;
   let messageTimer: number | undefined;
   let screen: Screen = 'hub';
+  let currentQuestId: string | null = null;
   let previousSparks = 0;
+
+  const questOf = (id: string | null): Quest | null => data.content.quests.find(quest => quest.id === id) ?? null;
 
   function notify(message: string) {
     window.clearTimeout(messageTimer);
@@ -155,6 +164,7 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       const { state, rewards } = response;
       data = { ...data, state, rewards };
       result = response.result;
+      if (event.type === 'start') currentQuestId = event.questId;
       if (result.gift) {
         render('hub', true);
         const hint = result.gift.hint;
@@ -189,16 +199,20 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
         rewards: { ...data.rewards, [kind]: 'claimed' },
       };
       render('hub', true);
-      modal(t.promo, promo(code));
+      modal(t.promo, promo(code), ...(data.player.superuser ? [el('p', 'hint', t.testCodeNote)] : []));
     });
   }
 
   function reward(kind: RewardKind) {
     const status = data.rewards[kind];
-    const details = el('div', 'details', el('h3', '', t[kind]));
+    const price = data.content.rewards[kind].sparks;
+    const details = el('div', 'details', el('h3', '', `${t[kind]} · ${t.sparks(price)}`));
     const card = el('article', `reward ${status}`, icon(kind === 'basic' ? '🎁' : '💎', 'badge'), details);
     if (status === 'locked') {
-      details.append(el('p', '', t.locked[kind]));
+      details.append(el('p', '', t.needSparks(Math.max(0, price - data.state.sparks))));
+      const bar = progressBar(Math.round(10 * Math.min(1, data.state.sparks / price)), 10);
+      bar.classList.add('mini');
+      details.append(bar);
       card.append(icon('🔒', 'lock'));
     } else if (status === 'available') {
       details.append(button(t.claim, () => claim(kind), 'secondary'));
@@ -215,41 +229,57 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     if (url) adapter.share(text, url);
   }
 
+  function openQuest(id: string) {
+    currentQuestId = id;
+    render('quest');
+  }
+
   function hub(body: HTMLElement) {
     const { config, content, state } = data;
     const active = config.campaignActive;
     const before = beforeStart(config);
-    const n = state.endings.length;
-    const total = content.endings.length;
-    const progress = el('div', 'progress');
-    for (let i = 0; i < total; i++) progress.append(el('i', i < n ? 'found' : ''));
-    const panel = el('section', 'card quest',
-      el('div', 'row', el('strong', '', t.endings(n, total)), button(t.gallery, () => render('gallery'), 'link', '›')),
-      progress);
+
     if (active) {
-      const resume = state.sceneId !== null;
-      panel.append(button(resume ? t.resume : t.start, () => resume ? render('scene') : send({ type: 'start' }), 'primary wide', '→'));
       const available = config.day > 0 && state.daily.lastDate !== config.today;
       const daily = button(available ? t.gift : t.received, () => send({ type: 'claimDaily', day: config.day, date: config.today }),
         'daily wide', available ? '🎁' : '✓');
       daily.disabled = !available;
-      panel.append(daily);
+      body.append(el('section', 'card quest', daily));
     } else if (before) {
-      panel.append(el('p', '', t.soonText(formatDate(config.startDate))));
+      body.append(el('section', 'card quest', el('p', '', t.soonText(formatDate(config.startDate)))));
     } else {
-      panel.append(el('p', '', t.runs(state.runs)));
+      body.append(el('section', 'card quest', el('p', '', t.runs(state.runs))));
     }
-    body.append(panel);
+
     const kinds: RewardKind[] = ['basic', 'secret'];
     const visibleRewards = kinds.filter(kind => active || data.rewards[kind] === 'claimed');
     if (visibleRewards.length) {
       body.append(el('section', 'card rewards', el('h2', '', t.rewards), ...visibleRewards.map(reward)));
     }
+
+    const all = questStatuses(content, state);
+    const list = el('section', 'card quests', el('h2', '', t.quests));
+    content.quests.forEach((quest, index) => {
+      const status = all[index]!;
+      const previous = content.quests[index - 1];
+      const row = button('', () => openQuest(quest.id), status.unlocked ? 'quest-row' : 'quest-row locked');
+      row.disabled = !status.unlocked;
+      row.append(
+        art(illustration(quest.cover), 'art-thumb'),
+        el('span', 'details',
+          el('strong', '', quest.title),
+          el('small', '', status.unlocked ? t.endings(status.found, status.total) : t.questLocked(previous?.title ?? ''))),
+        icon(status.unlocked ? '›' : '🔒'),
+      );
+      list.append(row);
+    });
+    body.append(list);
+
     if (active) {
       const url = config.inviteUrl;
       if (url) {
         body.append(el('section', 'card friends', el('h2', '', t.invite), el('div', 'url', url),
-            el('div', 'pair', copyButton(url), button(t.share, () => share(t.invitation), 'secondary'))));
+          el('div', 'pair', copyButton(url), button(t.share, () => share(t.invitation), 'secondary'))));
       }
       const countdown = el('div', 'clock', clock(config.drawAt));
       timer = window.setInterval(() => { countdown.textContent = clock(config.drawAt); }, 1000);
@@ -271,6 +301,7 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
           if (!adapter.reset) throw new Error('reset');
           data = await adapter.reset();
           result = undefined;
+          currentQuestId = null;
           render('hub', true);
           notify(t.resetDone);
         });
@@ -278,46 +309,73 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     }
   }
 
+  function questScreen(body: HTMLElement, quest: Quest) {
+    const status = questStatuses(data.content, data.state).find(item => item.id === quest.id)!;
+    const resume = data.state.questId === quest.id && data.state.sceneId !== null;
+    body.append(el('section', 'card story',
+      art(illustration(quest.cover)),
+      progressBar(status.found, status.total),
+      el('strong', 'gain', t.endings(status.found, status.total)),
+      ...(status.completed ? [el('p', 'hint', t.questDone)] : [])));
+    body.append(button(resume ? t.resume : t.start, () => resume ? render('scene') : send({ type: 'start', questId: quest.id }), 'primary wide', '→'));
+    body.append(el('div', 'pair', button(t.gallery, () => render('gallery'), 'secondary'), button(t.toQuests, () => render('hub'), 'secondary')));
+  }
+
   function story(body: HTMLElement) {
-    const { state, content } = data;
+    const { state } = data;
+    const quest = questOf(currentQuestId);
+    if (!quest) return;
     if (screen === 'scene') {
-      const scene = content.scenes.find(item => item.id === state.sceneId)!;
+      const scene = quest.scenes.find(item => item.id === state.sceneId);
+      if (!scene) return;
       const meter = el('div', 'meter');
       for (const [key, symbol] of stats) {
         meter.append(el('div', '', icon(symbol), el('b', '', String(state.stats[key])), el('small', '', t.stats[key])));
       }
-      body.append(el('section', 'card story', el('h1', '', scene.title), el('p', '', scene.text), meter));
+      body.append(el('section', 'card story', art(illustration(scene.art)), el('h1', '', scene.title), el('p', '', scene.text), meter));
+      const secret = state.quests[quest.id]?.secret ?? 0;
       for (const choice of scene.choices) {
-        const requires = choice.requires ?? {};
-        if (state.secret < (requires.secret ?? 0) || stats.some(([key]) => state.stats[key] < (requires[key] ?? -Infinity))) continue;
+        if (!unlocked(choice, state.stats, secret)) continue;
         body.append(button(choice.label, () => send({ type: 'choose', choiceId: choice.id }), 'choice', '›'));
       }
+      body.append(button(t.back, () => render('quest'), 'link'));
     } else if (screen === 'ending' && result?.ending) {
-      const { ending, newEnding, sparksGained } = result;
-      const card = el('section', 'card story');
+      const { ending, newEnding, sparksGained, questCompleted, unlockedQuest } = result;
+      const card = el('section', 'card story', art(illustration(ending.art)));
       if (newEnding) card.append(el('strong', 'ribbon', t.newEnding));
       card.append(el('h1', '', ending.title), el('p', '', ending.text), el('strong', 'gain', `+${t.sparks(sparksGained)}`));
+      if (questCompleted) card.append(el('p', 'hint', t.questDone));
+      if (unlockedQuest) card.append(el('p', 'hint', t.unlocked(questOf(unlockedQuest)?.title ?? '')));
       body.append(card);
       if (data.config.inviteUrl) body.append(button(t.share, () => share(t.shareEnding(ending.title)), 'primary', '↗'));
-      body.append(el('div', 'pair', button(t.again, () => send({ type: 'start' }), 'secondary'), button(t.gallery, () => render('gallery'), 'secondary')));
+      body.append(el('div', 'pair', button(t.again, () => send({ type: 'start', questId: quest.id }), 'secondary'), button(t.gallery, () => render('gallery'), 'secondary')));
+      body.append(button(t.toQuests, () => render('hub'), 'link'));
     } else {
       body.append(el('h1', '', t.gallery));
-      for (const ending of [...content.endings].sort((a, b) => a.rank - b.rank)) {
+      for (const ending of [...quest.endings].sort((a, b) => a.rank - b.rank)) {
         const found = state.endings.includes(ending.id);
-        body.append(el('article', 'card entry', icon(found ? '⭐' : '🔒'),
+        body.append(el('article', 'card entry', found ? art(illustration(ending.art), 'art-thumb') : icon('🔒'),
           el('div', '', el('h2', '', found ? ending.title : t.unknown),
-            el('p', '', found ? ending.text : t.hints.get(ending.id) ?? t.fallback))));
+            el('p', '', found ? ending.text : ending.secret ? t.secretHint : t.hints.get(ending.id) ?? t.fallback))));
       }
+      body.append(button(t.back, () => render('quest'), 'link'));
     }
-    body.append(button(t.menu, () => render('hub'), 'link'));
   }
 
   function render(next: Screen, preserve = false) {
     window.clearInterval(timer);
     const { state, content, config } = data;
-    // Забег мог закончиться на другом устройстве: сцены больше нет — показываем меню.
-    if (next === 'scene' && !content.scenes.some(item => item.id === state.sceneId)) next = 'hub';
+    const quest = questOf(currentQuestId);
+    // Состояние могло измениться на другом устройстве: сверяем с тем, что есть на экране.
+    if ((next === 'quest' || next === 'gallery') && !quest) next = 'hub';
+    if (next === 'scene' && (!quest || state.questId !== quest.id || !quest.scenes.some(item => item.id === state.sceneId))) {
+      next = quest ? 'quest' : 'hub';
+    }
+    if (next === 'ending' && (!quest || !result?.ending || !quest.endings.some(item => item.id === result?.ending?.id))) {
+      next = quest ? 'quest' : 'hub';
+    }
     screen = next;
+
     const sparks = el('strong', previousSparks !== state.sparks ? 'pulse' : '', icon('✨'), t.sparks(state.sparks));
     previousSparks = state.sparks;
     const sky = el('header', 'sky', el('div', 'row counters', sparks, el('strong', '', icon('🔥'), t.streak(state.daily.streak))));
@@ -327,15 +385,20 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       sky.append(el('h1', '', config.campaignActive ? content.title : before ? t.soon : t.over),
         el('p', '', config.campaignActive ? t.intro : before ? t.soonIntro : t.thanks));
       hub(body);
+    } else if (next === 'quest' && quest) {
+      sky.append(el('h1', '', quest.title), el('p', '', quest.description));
+      questScreen(body, quest);
     } else story(body);
-    sky.append(landscape());
+    sky.append(art(headerScene(), 'art-head'));
     main.className = `page ${next}`;
     main.replaceChildren(sky, body);
-    const heading = main.querySelector('h1')!;
-    heading.tabIndex = -1;
-    if (!preserve) {
-      heading.focus({ preventScroll: true });
-      if (root.getBoundingClientRect().top < 0) root.scrollIntoView();
+    const heading = main.querySelector('h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      if (!preserve) {
+        heading.focus({ preventScroll: true });
+        if (root.getBoundingClientRect().top < 0) root.scrollIntoView();
+      }
     }
   }
 

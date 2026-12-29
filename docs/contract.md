@@ -1,26 +1,25 @@
 # Контракт ny-quest
 
-Единственный источник правды по формам данных и границам слоёв. Код читает `src/core/types.ts` и `src/adapter/types.ts`; здесь описаны правила, которые типами не выразить.
+Единственный источник правды по формам данных и границам слоёв. Код читает `src/core/types.ts` и `src/adapter/types.ts`; здесь описаны правила, которые типами не выразить. Правила написания квестов — `docs/content.md`.
 
 ## 1. Что это
 
-Новогодняя мини-игра «Спаси Новый год»: Telegram Mini App + свой бэкенд + свой бот. Отдельный продукт, не плагин Rezeis. Позже переносится в кабинет: меняется только `adapter`.
-
-MVP: квест из 5 сцен с 5 концовками, искры, ежедневный подарок, два промокода (обычный и секретный), реферальная ссылка, напоминания бота, админ-страница. Таблица лидеров, магазин искр, звук, вторая волна, иллюстрации — после запуска.
+Новогодняя мини-игра «Спаси Новый год»: Telegram Mini App + бэкенд + бот. Набор из 20 квестов, 127 сцен и 100 концовок. Отдельный продукт, не плагин Rezeis. Позже переносится в кабинет: меняется только `adapter`.
 
 ## 2. Слои и владение файлами
 
-| Слой | Пути | Кто пишет |
-|---|---|---|
-| Контракт | `docs/contract.md`, `src/core/types.ts`, `src/adapter/types.ts` | оркестратор |
-| Правила игры | `src/core/**` (кроме `types.ts`), `content/**`, `tests/core/**` | lane A |
-| Интерфейс | `src/ui/**` | lane B |
-| Сервер, бот, деплой | `server/**`, `bot/**`, `deploy/**`, `tests/server/**`, `tests/bot/**` | lane C |
-| Оболочка | `package.json`, `tsconfig.json`, `build.mjs`, `public/**`, `src/main.ts`, `src/adapter/**` (кроме `types.ts`), `tests/adapter/**` | lane D |
+| Слой | Пути |
+|---|---|
+| Контракт | `docs/contract.md`, `docs/content.md`, `src/core/types.ts`, `src/adapter/types.ts` |
+| Правила игры | `src/core/**` (кроме `types.ts`), `tests/core/**` |
+| Контент | `content/content.json`, `content/quests/**`, `scripts/check-quest.mjs` |
+| Интерфейс | `src/ui/**` |
+| Сервер, бот, деплой | `server/**`, `bot/**`, `deploy/**`, `tests/server/**`, `tests/bot/**` |
+| Оболочка | `package.json`, `tsconfig.json`, `build.mjs`, `public/**`, `src/main.ts`, `src/adapter/**` (кроме `types.ts`), `tests/adapter/**`, `tests/ui/**` |
 
 Никто не меняет чужие пути. Если контракта не хватает — не расширять молча, а написать в ответе.
 
-Тексты интерфейса, включая названия и подсказки карточек наград, лежат в `src/ui/strings.ts`. В `content` — сюжет и подарки дней.
+Тексты интерфейса, включая названия и подсказки карточек наград, лежат в `src/ui/strings.ts`. В `content` — квесты и подарки дней.
 
 ## 3. Правила кода
 
@@ -38,41 +37,32 @@ API (`src/core/index.ts`):
 
 ```ts
 createInitialState(content: Content): GameState
+migrateState(content: Content, raw: unknown): GameState
+getQuest(content: Content, id: string | null): Quest | null
 currentScene(content: Content, state: GameState): Scene | null
 availableChoices(content: Content, state: GameState): Choice[]
+questStatuses(content: Content, state: GameState): QuestStatus[]
 applyEvent(content: Content, state: GameState, event: GameEvent): ApplyResult
 rewardEligibility(content: Content, state: GameState): RewardEligibility
+unlocked(choice: Choice, stats: Stats, secret: number): boolean
 validateContent(content: Content): string[]   // список проблем; пустой массив = контент валиден
 ```
 
 Правила событий:
 
-- `start` — всегда разрешён. Начинает новый забег: `sceneId = content.start`, показатели и `secret` обнуляются. Найденные концовки, искры, подарки и рефералы сохраняются.
-- `choose` — только при `sceneId !== null` и если `choiceId` есть среди `availableChoices`. Применяет `effects`, начисляет `choice.sparks`. Если `secretStep` больше текущего `secret`, поднимает его до `secretStep`. Если `next` — концовка: начисляет `ending.sparks`, при первой находке добавляет её в `endings` и начисляет `content.newEndingSparks`, увеличивает `runs`, запоминает `lastEndingId`, ставит `sceneId = null`, `finished = true`. Иначе переводит на сцену `next`.
-- `claimDaily` — `date` в формате `YYYY-MM-DD`, `day` в пределах `content.daily`. Ошибка, если `date` равен `daily.lastDate` или меньше него. Серия: если `lastDate` — предыдущий календарный день, `streak + 1`, иначе `1`. Начисляет `gift.sparks` плюс бонус серии `min(streak - 1, maxStreakBonusSteps) * streakBonusSparks`. `days += 1`.
-- `referral` — начисляется сервером пригласившему: `referrals += 1`, `sparks += content.referralSparks`.
-- `availableChoices` отсекает выборы, у которых `requires` не выполнен: каждое заданное поле — это минимальный порог.
-- Ошибки `applyEvent` — короткие коды: `not_in_scene`, `unknown_choice`, `choice_locked`, `bad_date`, `bad_day`, `already_claimed`, `unknown_event`.
+- `start` с `questId` — квест должен существовать (`unknown_quest`) и быть открытым (`quest_locked`). Квест открыт, если он первый в списке или в предыдущем найдена хотя бы одна концовка. Событие начинает забег: `questId`, `sceneId = quest.start`, показатели и секрет этого квеста обнуляются. Найденные концовки, искры, подарки и рефералы сохраняются.
+- `choose` — только при открытой сцене и если `choiceId` есть среди `availableChoices`. Применяет `effects`. Искры за выбор начисляются только на первом прохождении квеста. Если `secretStep` больше текущего секрета квеста, поднимает его. Если `next` — концовка: первая находка приносит `ending.sparks + sparks.newEnding`, повторная — `sparks.repeatEnding`; счётчик забегов квеста растёт. Когда найдены все концовки квеста, событие сообщает `questCompleted` и начисляет `sparks.questComplete`. Если этим событием открылся следующий квест, `unlockedQuest` содержит его id.
+- `claimDaily` — `date` в формате `YYYY-MM-DD`, `day` в пределах `content.daily`. Ошибка, если `date` равен `daily.lastDate` или меньше него. Серия: если `lastDate` — предыдущий календарный день, `streak + 1`, иначе `1`. Начисляет `gift.sparks` плюс бонус серии `min(streak - 1, maxStreakBonusSteps) * streakBonus`.
+- `referral` — начисляется сервером пригласившему: `referrals += 1`, `sparks += sparks.referral`.
+- `availableChoices` отсекает выборы, у которых `requires` не выполнен: каждое заданное поле — минимальный порог.
+- Ошибки `applyEvent` — короткие коды: `not_in_scene`, `unknown_choice`, `choice_locked`, `unknown_quest`, `quest_locked`, `bad_date`, `bad_day`, `already_claimed`, `unknown_event`.
+- `migrateState` переносит сохранённое состояние первой версии (один квест, поля в корне) в текущее и отбрасывает то, чего больше нет в контенте.
 
-Требования к контенту (проверяет `validateContent` и тесты):
+## 5. Квесты
 
-- id сцен, выборов и концовок уникальны; `start` существует; каждый `next` указывает на сцену или концовку; в каждой сцене есть хотя бы один выбор.
-- В последней сцене у каждого игрока доступен хотя бы один выбор (тупиков нет).
-- Каждая концовка достижима; секретная — только через секретную цепочку.
-- Дни подарков идут подряд с 1.
+Формат квеста, правила текстов и проверка — `docs/content.md`. Список квестов и порядок открытия — `content/content.json`, файлы квестов — `content/quests/<id>.json`. Сервер читает набор при старте и не поднимается, если `validateContent` нашёл проблемы.
 
-## 5. Квест
-
-Сцены: `market` (Ёлочный базар) → `home` (Дом) → `crossing` (Ледяная переправа) → `tower` (Часовая башня) → `midnight` (Полночь). В первых четырёх по 3 выбора, каждый двигает тепло (`warmth`), время (`time`) или смекалку (`wit`).
-
-Концовки: `perfect` «Идеальный праздник», `warm` «Тёплый вечер», `rush` «Снежный драйв», `surprise` «Сюрприз под ёлкой», `secret` «Полуночный экспресс».
-
-- `surprise` — без требований, доступна всегда (запасной вариант).
-- `warm` требует `warmth`, `rush` требует `time`.
-- `perfect` требует баланса всех трёх показателей.
-- `secret` требует `secret >= 3`; цепочка собирается тремя особыми выборами в сценах `market`, `home`, `tower` (`secretStep` 1, 2, 3). Подсказки к ним приходят в подарках дней 2, 4 и 6.
-
-Тон текстов: тёплый, новогодний, без рекламы и обещаний наград от имени сервиса. Длина текста сцены — до 350 знаков, выбора — до 60.
+Иллюстрации сцен, концовок и обложек — по ключам из библиотеки `src/ui/art*.ts`. Неизвестный ключ — без иллюстрации.
 
 ## 6. Adapter
 
@@ -80,12 +70,11 @@ validateContent(content: Content): string[]   // список проблем; п
 
 - Ссылку-приглашение (`config.inviteUrl`) собирает сервер. UI не формирует адреса Telegram и не переопределяет адрес API.
 - Повторный `bootstrap()` при открытой сессии идёт по токену (`GET /api/bootstrap`). `initData` перепроверяется только при открытии сессии: он живёт 24 часа, токен — 30 суток.
-
 - `bootstrap()` — отдаёт контент, состояние, статусы наград, уже полученные промокоды (`codes`) и конфиг. В конфиге есть `startDate`: пока дата сервера раньше него, интерфейс показывает экран «Скоро начнём», а события отклоняются.
 - `send(event)` — отправляет событие на сервер и возвращает новое состояние, результат и статусы наград.
 - `claim(kind)` — забирает промокод.
-- `share(text, url)` — шаринг в Telegram.
-- `openUrl(url)` — открытие ссылки (в Telegram — через `WebApp.openLink`).
+- `reset()` — сброс прогресса тестового аккаунта.
+- `share(text, url)` — шаринг в Telegram. `openUrl(url)` — открытие ссылки.
 
 UI не знает, откуда пришли данные, и не ходит в сеть сам.
 
@@ -108,9 +97,10 @@ UI не знает, откуда пришли данные, и не ходит �
 
 Правила сервера:
 
-- `initData` проверяется по алгоритму Telegram Web App: `secret_key = HMAC_SHA256(BOT_TOKEN, "WebAppData")`, `hash = HMAC_SHA256(secret_key, data_check_string)`, `auth_date` не старше 24 часов. Игрок — `user.id` из `initData`.
+- `initData` проверяется по алгоритму Telegram Web App: `secret_key = HMAC_SHA256("WebAppData", BOT_TOKEN)`, `hash = HMAC_SHA256(secret_key, data_check_string)`, `auth_date` не старше 24 часов. Игрок — `user.id` из `initData`.
 - В `bootstrap` сервер отдаёт `codes` — промокоды, которые этот игрок уже получил по каждому виду. Чужие коды не отдаются.
-- Сервер сам применяет `applyEvent` к состоянию из базы и сам считает дату МСК и день кампании. Клиенту не доверять ни в чём.
+- Сервер сам применяет `applyEvent` к состоянию из базы, сам считает дату МСК и день кампании и сам подставляет `questId` по умолчанию для старого клиента (первый квест). Клиенту не доверять ни в чём.
+- При загрузке состояние проходит `migrateState`.
 - Состояние и награды пишутся в SQLite (`node:sqlite`) в одной транзакции.
 - Rate limit: не больше 30 событий в минуту и 10 попыток награды в минуту на игрока.
 - Пока `campaignActive === false`, события игры и выдача наград отклоняются с кодом `campaign_over`.
@@ -119,7 +109,7 @@ UI не знает, откуда пришли данные, и не ходит �
 
 ## 8. Награды
 
-- `basic` доступен, когда найдена хотя бы одна концовка; `secret` — когда найдены все.
+- `basic` и `secret` доступны, когда на счету не меньше искр, чем указано в `content.rewards`.
 - Пул кодов загружается через админку. Каждый код выдаётся один раз и одному игроку.
 - Игрок получает не больше одного кода каждого вида. Если пул пуст — `pool_empty`. Тестовый аккаунт получает тестовые коды и пул не расходует.
 
@@ -131,4 +121,4 @@ UI не знает, откуда пришли данные, и не ходит �
 
 ## 10. Конфигурация
 
-Переменные окружения — `.env.example`. Обязательные в бою: `BOT_TOKEN`, `SESSION_SECRET`, `ADMIN_TOKEN`, `PUBLIC_URL`, `CABINET_URL`. Необязательная: `SUPERUSER_IDS` — Telegram ID тестовых аккаунтов через запятую. Остальные имеют значения по умолчанию.
+Переменные окружения — `.env.example`. Обязательные в бою: `BOT_TOKEN`, `SESSION_SECRET`, `ADMIN_TOKEN`, `PUBLIC_URL`, `CABINET_URL`. Необязательные: `SUPERUSER_IDS` — Telegram ID тестовых аккаунтов через запятую, `CONTENT_DIR` — папка контента (по умолчанию `./content`). Остальные имеют значения по умолчанию.

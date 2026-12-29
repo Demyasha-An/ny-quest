@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "title": "Спаси Новый год",
+  "quests": [
+    "tower", "express", "gift", "feast", "snowman", "mail", "museum", "rink", "santa", "broadcast",
+    "ghost", "trip", "fireworks", "garden", "dedmoroz", "clockwork", "mall", "ship", "orchestra", "circus"
+  ],
+  "daily": [
+    { "day": 1, "sparks": 20 },
+    { "day": 2, "sparks": 25, "hint": "На базаре у ёлочника мёрзнут руки. Пригодится запасная пара варежек." },
+    { "day": 3, "sparks": 30 },
+    { "day": 4, "sparks": 30, "hint": "После базара загляни на кухню. Дворник за окном давно мечтает о горячем чае." },
+    { "day": 5, "sparks": 40 },
+    { "day": 6, "sparks": 40, "hint": "В башне взгляни на нос часовщика. Как ему поправить очки, если обе руки заняты?" },
+    { "day": 7, "sparks": 50 },
+    { "day": 8, "sparks": 50 }
+  ],
+  "sparks": {
+    "newEnding": 25,
+    "repeatEnding": 10,
+    "questComplete": 100,
+    "streakBonus": 5,
+    "maxStreakBonusSteps": 5,
+    "referral": 30
+  },
+  "rewards": {
+    "basic": { "sparks": 400 },
+    "secret": { "sparks": 2500 }
+  }
+}

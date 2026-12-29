@@ -1,57 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDevAdapter } from '../../src/adapter/dev.ts';
-import type { Content } from '../../src/core/types.ts';
-
-const content: Content = {
-  version: 1,
-  title: 'Тест',
-  start: 'a',
-  scenes: [
-    {
-      id: 'a',
-      title: 'A',
-      text: 'A',
-      choices: [{ id: 'a1', label: 'a1', effects: { warmth: 1 }, sparks: 10, next: 'b' }],
-    },
-    {
-      id: 'b',
-      title: 'B',
-      text: 'B',
-      choices: [
-        { id: 'b1', label: 'b1', effects: {}, sparks: 10, next: 'good' },
-        { id: 'b2', label: 'b2', effects: {}, sparks: 10, next: 'bad' },
-      ],
-    },
-  ],
-  endings: [
-    { id: 'good', title: 'Good', text: 'Good', rank: 1, sparks: 40 },
-    { id: 'bad', title: 'Bad', text: 'Bad', rank: 2, sparks: 30 },
-  ],
-  daily: [{ day: 1, sparks: 20 }],
-  newEndingSparks: 25,
-  streakBonusSparks: 5,
-  maxStreakBonusSteps: 5,
-  referralSparks: 30,
-};
+import { demo } from '../core/fixture.ts';
 
 test('dev-адаптер проходит квест и выдаёт награду один раз', async () => {
-  const adapter = createDevAdapter({ content, today: '2027-01-01' });
+  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
 
   const start = await adapter.bootstrap();
-  assert.equal(start.state.sceneId, null);
+  assert.equal(start.state.questId, null);
   assert.equal(start.state.sparks, 0);
   assert.deepEqual(start.rewards, { basic: 'locked', secret: 'locked' });
   assert.equal(start.config.today, '2027-01-01');
 
-  await adapter.send({ type: 'start' });
-  await adapter.send({ type: 'choose', choiceId: 'a1' });
-  const finish = await adapter.send({ type: 'choose', choiceId: 'b1' });
+  await adapter.send({ type: 'start', questId: 'first' });
+  await adapter.send({ type: 'choose', choiceId: 'kind' });
+  const finish = await adapter.send({ type: 'choose', choiceId: 'secret' });
 
   assert.equal(finish.result.finished, true);
   assert.equal(finish.result.newEnding, true);
-  assert.equal(finish.result.ending?.id, 'good');
-  assert.equal(finish.state.sparks, 10 + 10 + 40 + 25);
+  assert.equal(finish.result.ending?.id, 'first_secret');
+  assert.equal(finish.result.unlockedQuest, 'second');
+  assert.equal(finish.state.sparks, 12 + 10 + 80 + 25);
   assert.equal(finish.state.sceneId, null);
   assert.deepEqual(finish.rewards, { basic: 'available', secret: 'locked' });
 
@@ -66,13 +35,28 @@ test('dev-адаптер проходит квест и выдаёт награ�
   await assert.rejects(adapter.claim('secret'), /not_eligible/);
 });
 
-test('dev-адаптер отклоняет неизвестный выбор и повторный подарок дня', async () => {
-  const adapter = createDevAdapter({ content, today: '2027-01-01' });
-  await adapter.send({ type: 'start' });
+test('dev-адаптер отклоняет неизвестный выбор, закрытый квест и повторный подарок дня', async () => {
+  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
+  await assert.rejects(adapter.send({ type: 'start', questId: 'second' }), /quest_locked/);
+  await adapter.send({ type: 'start', questId: 'first' });
   await assert.rejects(adapter.send({ type: 'choose', choiceId: 'нет' }), /unknown_choice/);
 
   const gift = await adapter.send({ type: 'claimDaily', date: '2027-01-01', day: 1 });
   assert.equal(gift.result.gift?.sparks, 20);
   assert.equal(gift.state.sparks, 20);
   await assert.rejects(adapter.send({ type: 'claimDaily', date: '2027-01-01', day: 1 }), /already_claimed/);
+});
+
+test('dev-адаптер сбрасывает прогресс', async () => {
+  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
+  await adapter.send({ type: 'start', questId: 'first' });
+  await adapter.send({ type: 'choose', choiceId: 'kind' });
+  await adapter.send({ type: 'choose', choiceId: 'secret' });
+  await adapter.claim('basic');
+
+  const fresh = await adapter.reset?.();
+  assert.equal(fresh?.state.sparks, 0);
+  assert.deepEqual(fresh?.state.endings, []);
+  assert.deepEqual(fresh?.rewards, { basic: 'locked', secret: 'locked' });
+  assert.equal(fresh?.codes, undefined);
 });

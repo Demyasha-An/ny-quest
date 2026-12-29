@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBot, parseCommand } from '../../bot/index.ts';
 import { config } from '../../server/config.ts';
 import { loadPlayer, openDb, register, save, transaction } from '../../server/db.ts';
-import type { Content } from '../../src/core/types.ts';
+import { loadContent } from '../../server/content.ts';
 
 test('Parse referral commands', () => {
   assert.deepEqual(parseCommand('/start ref_xY-9_zAbC123'), { action: 'start', ref: 'xY-9_zAbC123' });
@@ -26,7 +26,7 @@ test('Polling offset, deferred referral, launch URL, opt-out and reminder audien
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const content: Content = JSON.parse(readFileSync('content/quest.json', 'utf8'));
+  const content = loadContent();
   const login = (id: string) => transaction(db, () => register(db, content, { id, name: '' }, null, true));
   login('1');
   const ref = loadPlayer(db, '1')!.referralCode;

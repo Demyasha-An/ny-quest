@@ -2,36 +2,58 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateContent } from '../../src/core/index.ts';
 import type { Content } from '../../src/core/index.ts';
-import { content } from './fixture.ts';
+import { content, demo } from './fixture.ts';
 
-test('квест валиден и тексты укладываются в лимиты', () => {
+test('набор квестов валиден и тексты укладываются в рекомендованные лимиты', () => {
   assert.deepEqual(validateContent(content), []);
-  for (const scene of content.scenes) {
-    assert.ok(scene.text.length <= 350);
-    for (const c of scene.choices) {
-      assert.ok(c.label.length <= 60);
-      assert.ok(c.sparks >= 10 && c.sparks <= 15);
+  for (const quest of content.quests) {
+    assert.ok(quest.description.length <= 200);
+    for (const scene of quest.scenes) {
+      assert.ok(scene.text.length <= 350, `${quest.id}/${scene.id}`);
+      for (const choice of scene.choices) {
+        assert.ok(choice.label.length <= 60, `${quest.id}/${choice.id}`);
+        assert.ok(choice.sparks >= 10 && choice.sparks <= 15);
+      }
     }
+    for (const ending of quest.endings) assert.ok(ending.text.length <= 300, `${quest.id}/${ending.id}`);
   }
-  for (const ending of content.endings) assert.ok(ending.text.length <= 300);
-  assert.deepEqual(content.daily.filter(g => g.hint).map(g => g.day), [2, 4, 6]);
+  assert.deepEqual(content.daily.filter(gift => gift.hint).map(gift => gift.day), [2, 4, 6]);
 });
 
-const invalid: Record<string, (c: Content) => void> = {
-  'дубль id': c => { c.scenes[0]!.choices[0]!.id = c.start; },
-  'неизвестный next': c => { c.scenes[0]!.choices[0]!.next = 'missing'; },
-  'нет start': c => { c.start = 'missing'; },
-  'сцена без выборов': c => { c.scenes[0]!.choices = []; },
-  'дни подарков не подряд': c => { c.daily.splice(2, 1); },
-  'тупик': c => { for (const choice of c.scenes[4]!.choices) choice.requires = { wit: 99 }; },
-  'недостижимая концовка': c => { c.scenes[4]!.choices[0]!.requires = { time: 99 }; },
-  'пропуск звена цепочки': c => { delete c.scenes[3]!.choices[1]!.requires; },
+const invalid: Record<string, [Content, (c: Content) => void]> = {
+  'дубль id сцены': [demo, c => { c.quests[0]!.scenes[1]!.id = 'one'; }],
+  'неизвестный next': [demo, c => { c.quests[0]!.scenes[0]!.choices[0]!.next = 'missing'; }],
+  'нет start': [demo, c => { c.quests[0]!.start = 'missing'; }],
+  'сцена с одним выбором': [demo, c => { c.quests[1]!.scenes[0]!.choices = [c.quests[1]!.scenes[0]!.choices[0]!]; }],
+  'дни подарков не подряд': [demo, c => { c.daily.splice(0, 1); }],
+  'тупик': [demo, c => {
+    for (const choice of c.quests[0]!.scenes[1]!.choices) if (!choice.secretStep) choice.requires = { wit: 99 };
+  }],
+  'недостижимая концовка': [demo, c => {
+    c.quests[0]!.scenes[1]!.choices.find(choice => choice.next === 'first_good')!.requires = { wit: 99 };
+  }],
+  'секретная концовка без цепочки': [demo, c => {
+    delete c.quests[0]!.scenes[1]!.choices.find(choice => choice.next === 'first_secret')!.requires;
+  }],
+  'повтор id концовки между квестами': [demo, c => { c.quests[1]!.endings[0]!.id = 'first_good'; }],
+  'длинный текст': [demo, c => { c.quests[0]!.scenes[0]!.text = 'а'.repeat(401); }],
+  'плохой id': [demo, c => { c.quests[0]!.scenes[0]!.id = 'One'; }],
+  'неизвестный показатель': [demo, c => {
+    (c.quests[0]!.scenes[0]!.choices[0]!.effects as Record<string, number>).luck = 2;
+  }],
+  'нулевая цена награды': [demo, c => { c.rewards.basic.sparks = 0; }],
+  'пропуск звена цепочки': [content, c => {
+    delete c.quests[0]!.scenes[1]!.choices.find(choice => choice.secretStep === 2)!.requires;
+  }],
+  'секретная концовка не требует всю цепочку': [content, c => {
+    c.quests[0]!.scenes[4]!.choices.find(choice => choice.next === 'secret')!.requires = { secret: 1 };
+  }],
 };
 
-for (const [name, change] of Object.entries(invalid)) {
+for (const [name, [base, change]] of Object.entries(invalid)) {
   test(`ошибка контента: ${name}`, () => {
-    const copy = structuredClone(content);
+    const copy = structuredClone(base);
     change(copy);
-    assert.ok(validateContent(copy).length > 0);
+    assert.ok(validateContent(copy).length > 0, name);
   });
 }

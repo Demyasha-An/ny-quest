@@ -46,10 +46,10 @@ test('session отправляет initData и сохраняет токен д�
   assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { initData: 'init-data' });
   assert.equal(calls[0]?.headers['Authorization'], undefined);
 
-  await api.send({ type: 'start' });
+  await api.send({ type: 'start', questId: 'tower' });
   assert.equal(calls[1]?.url, '/api/event');
   assert.equal(calls[1]?.headers['Authorization'], 'Bearer t1');
-  assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { event: { type: 'start' } });
+  assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { event: { type: 'start', questId: 'tower' } });
 });
 
 test('session передаёт реферал, если он есть', async () => {
@@ -68,7 +68,7 @@ test('sessionDev отправляет dev-сессию и сохраняет т�
   assert.equal(session.token, 'dev-token');
   assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { dev: true, devId: 'local' });
 
-  await api.send({ type: 'start' });
+  await api.send({ type: 'start', questId: 'tower' });
   assert.equal(calls[1]?.headers['Authorization'], 'Bearer dev-token');
 });
 

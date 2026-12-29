@@ -14,11 +14,10 @@ export interface Requirement {
 export interface Choice {
   id: string;
   label: string;
-  /** Изменение показателей при выборе. */
   effects: Partial<Stats>;
-  /** Искры за сам выбор. */
+  /** Искры за выбор. Начисляются только на первом прохождении квеста. */
   sparks: number;
-  /** id следующей сцены или концовки. */
+  /** id следующей сцены или концовки этого квеста. */
   next: string;
   requires?: Requirement;
   /** Если задано, выбор продвигает секретную цепочку до этого значения. */
@@ -29,17 +28,34 @@ export interface Scene {
   id: string;
   title: string;
   text: string;
+  /** Ключ иллюстрации из библиотеки src/ui/art. */
+  art: string;
   choices: Choice[];
 }
 
 export interface Ending {
+  /** Глобально уникальный id: найденные концовки хранятся одним списком. */
   id: string;
   title: string;
   text: string;
   rank: number;
-  /** Искры за достижение концовки. */
+  /** Искры за первое нахождение. */
   sparks: number;
   secret?: boolean;
+  /** Ключ иллюстрации из библиотеки src/ui/art. */
+  art: string;
+}
+
+export interface Quest {
+  id: string;
+  title: string;
+  description: string;
+  /** Ключ обложки из библиотеки src/ui/art. */
+  cover: string;
+  /** id первой сцены. */
+  start: string;
+  scenes: Scene[];
+  endings: Ending[];
 }
 
 export interface DailyGift {
@@ -49,21 +65,29 @@ export interface DailyGift {
   hint?: string;
 }
 
+export interface Sparks {
+  /** Бонус за первую находку концовки. */
+  newEnding: number;
+  /** Искры за повторное нахождение концовки. */
+  repeatEnding: number;
+  /** Бонус за первую находку всех концовок квеста. */
+  questComplete: number;
+  /** Бонус за серию: min(streak - 1, maxStreakBonusSteps) * streakBonus. */
+  streakBonus: number;
+  maxStreakBonusSteps: number;
+  /** Искры за приглашённого друга. */
+  referral: number;
+}
+
 export interface Content {
   version: number;
   title: string;
-  /** id первой сцены. */
-  start: string;
-  scenes: Scene[];
-  endings: Ending[];
+  /** Порядок списка задаёт порядок открытия квестов. */
+  quests: Quest[];
   daily: DailyGift[];
-  /** Искры за первую находку концовки. */
-  newEndingSparks: number;
-  /** Бонус за серию: min(streak - 1, maxStreakBonusSteps) * streakBonusSparks. */
-  streakBonusSparks: number;
-  maxStreakBonusSteps: number;
-  /** Искры за приглашённого друга. */
-  referralSparks: number;
+  sparks: Sparks;
+  /** Цена промокодов в искрах. */
+  rewards: { basic: { sparks: number }; secret: { sparks: number } };
 }
 
 export interface DailyState {
@@ -74,17 +98,25 @@ export interface DailyState {
   days: number;
 }
 
+export interface QuestProgress {
+  /** Завершённые забеги этого квеста. */
+  runs: number;
+  /** Прогресс секретной цепочки текущего забега. */
+  secret: number;
+}
+
 export interface GameState {
   contentVersion: number;
+  /** Квест текущего забега; null — игрок не в забеге. */
+  questId: string | null;
   /** Текущая сцена; null — игрок не в забеге. */
   sceneId: string | null;
   stats: Stats;
   sparks: number;
-  /** id найденных концовок, в порядке открытия, без повторов. */
+  /** id найденных концовок всех квестов, в порядке открытия, без повторов. */
   endings: string[];
-  /** Прогресс секретной цепочки. */
-  secret: number;
-  /** Завершённые забеги. */
+  quests: Record<string, QuestProgress>;
+  /** Завершённые забеги всех квестов. */
   runs: number;
   lastEndingId: string | null;
   daily: DailyState;
@@ -92,7 +124,7 @@ export interface GameState {
 }
 
 export type GameEvent =
-  | { type: 'start' }
+  | { type: 'start'; questId: string }
   | { type: 'choose'; choiceId: string }
   | { type: 'claimDaily'; date: string; day: number }
   | { type: 'referral' };
@@ -109,6 +141,10 @@ export interface EventResult {
   secretAdvanced: boolean;
   /** true, если забег завершён этим событием. */
   finished: boolean;
+  /** true, если этим событием найдены все концовки квеста. */
+  questCompleted: boolean;
+  /** id квеста, который открылся этим событием. */
+  unlockedQuest: string | null;
 }
 
 export type ApplyResult =
@@ -116,8 +152,15 @@ export type ApplyResult =
   | { ok: false; error: string };
 
 export interface RewardEligibility {
-  /** Найдена хотя бы одна концовка. */
   basic: boolean;
-  /** Найдены все концовки. */
   secret: boolean;
+}
+
+export interface QuestStatus {
+  id: string;
+  found: number;
+  total: number;
+  /** Квест открыт, если он первый или в предыдущем найдена хотя бы одна концовка. */
+  unlocked: boolean;
+  completed: boolean;
 }

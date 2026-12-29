@@ -1,25 +1,37 @@
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { parseCommand } from '../../bot/index.ts';
 import { api } from '../../server/api.ts';
 import { config } from '../../server/config.ts';
+import { loadContent } from '../../server/content.ts';
 import { openDb } from '../../server/db.ts';
-import { availableChoices } from '../../src/core/index.ts';
-import type { Content } from '../../src/core/types.ts';
+import type { Content } from '../../src/core/index.ts';
 
-const content: Content = JSON.parse(readFileSync('content/quest.json', 'utf8'));
-async function setup(t: TestContext) {
+const content = loadContent();
+/** Набор с дешёвыми наградами: хватает одного-двух забегов. */
+const cheap: Content = { ...content, rewards: { basic: { sparks: 100 }, secret: { sparks: 300 } } };
+
+const ROUTES = {
+  secret: ['mittens', 'tea', 'hares', 'glasses', 'bell'],
+  warm: ['mittens', 'tea', 'hares', 'glasses', 'sing'],
+  rush: ['alley', 'skates', 'race', 'crank', 'countdown'],
+  surprise: ['wrap', 'tin', 'lanterns', 'marks', 'pop'],
+  perfect: ['wrap', 'skates', 'hares', 'marks', 'chimes'],
+};
+
+async function setup(t: TestContext, custom: Content = content) {
   const dir = mkdtempSync(join(tmpdir(), 'ny-http-'));
   writeFileSync(join(dir, 'index.html'), 'game');
   writeFileSync(join(dir, 'server.js'), 'private');
   const db = openDb(join(dir, 'test.db'));
   const cfg = config({ DEV_MODE: '1', ADMIN_TOKEN: randomUUID(), BOT_USERNAME: 'ny_test_bot' });
   let now = Date.parse('2027-01-01T21:05:00Z');
-  const server = api(cfg, db, content, dir, () => now);
+  const server = api(cfg, db, custom, dir, () => now);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -29,6 +41,7 @@ async function setup(t: TestContext) {
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const base = `http://127.0.0.1:${address.port}`;
+
   function http(path: string, payload?: unknown, token = '') {
     return fetch(base + path, {
       method: payload === undefined ? 'GET' : 'POST',
@@ -44,27 +57,29 @@ async function setup(t: TestContext) {
   }
   const login = (devId: string, ref?: string) => json('/api/session', { dev: true, devId, ref });
   const bootstrap = (token: string) => json('/api/bootstrap', undefined, token);
-  const event = (token: string, event: unknown, status = 200) => json('/api/event', { event }, token, status);
-  const claim = (token: string, status = 409) => json('/api/reward/claim', { kind: 'basic' }, token, status);
-  async function play(token: string) {
-    let response = await event(token, { type: 'start' });
-    for (let n = 0; n < content.scenes.length; n++) {
-      const choiceId = availableChoices(content, response.state)[0]!.id;
-      response = await event(token, { type: 'choose', choiceId });
-    }
-    assert.equal(response.result.finished, true);
-    return response.state;
+  const event = (token: string, value: unknown, status = 200) => json('/api/event', { event: value }, token, status);
+  const claim = (token: string, kind: 'basic' | 'secret', status = 409) =>
+    json('/api/reward/claim', { kind }, token, status);
+
+  async function run(token: string, questId: string, choices: string[]) {
+    await event(token, { type: 'start', questId });
+    let response = await event(token, { type: 'choose', choiceId: choices[0] });
+    for (const choiceId of choices.slice(1)) response = await event(token, { type: 'choose', choiceId });
+    assert.equal(response.result.finished, true, JSON.stringify(response));
+    return response;
   }
-  return { cfg, http, json, login, bootstrap, event, claim, play, advance: () => { now += 60000; } };
+
+  return { cfg, db, http, json, login, bootstrap, event, claim, run, advance: () => { now += 60000; } };
 }
 
 test('HTTP session, full run and persisted progress', async t => {
   const s = await setup(t);
   const { token } = await s.login('one');
-  const state = await s.play(token);
-  assert.equal(state.endings.length, 1);
-  assert.deepEqual((await s.bootstrap(token)).state, state);
-  assert.deepEqual((await s.login('one')).bootstrap.state, state);
+  const finished = await s.run(token, 'tower', ROUTES.secret);
+  assert.equal(finished.result.ending.id, 'secret');
+  assert.deepEqual(finished.state.endings, ['secret']);
+  assert.deepEqual((await s.bootstrap(token)).state, finished.state);
+  assert.deepEqual((await s.login('one')).bootstrap.state, finished.state);
 });
 
 test('Daily ignores client date and day, rejects repeats', async t => {
@@ -77,29 +92,41 @@ test('Daily ignores client date and day, rejects repeats', async t => {
   assert.equal((await s.event(token, event, 400)).error, 'already_claimed');
 });
 
-test('Gift issuance, empty pool and private codes on both bootstrap routes', async t => {
-  const s = await setup(t);
+test('Gift issuance by sparks, empty pool and private codes on both bootstrap routes', async t => {
+  const s = await setup(t, cheap);
   const { token } = await s.login('one');
-  assert.equal((await s.claim(token)).error, 'not_eligible');
-  await s.play(token);
-  const path = `/admin/codes?token=${s.cfg.adminToken}&kind=basic`;
-  assert.deepEqual(await s.json(path, 'TEST-A\nTEST-A\n'), { added: 1 });
-  assert.deepEqual(await s.claim(token, 200), { code: 'TEST-A' });
-  assert.equal((await s.claim(token)).error, 'already_claimed');
-  const expected = { basic: 'TEST-A' };
+  assert.equal((await s.claim(token, 'basic')).error, 'not_eligible');
+  await s.run(token, 'tower', ROUTES.secret);
+  const codes = `/admin/codes?token=${s.cfg.adminToken}`;
+  assert.deepEqual(await s.json(`${codes}&kind=basic`, 'TEST-A\nTEST-A\n'), { added: 1 });
+  assert.deepEqual(await s.json(`${codes}&kind=secret`, 'TEST-S\n'), { added: 1 });
+  assert.deepEqual(await s.claim(token, 'basic', 200), { code: 'TEST-A' });
+  assert.equal((await s.claim(token, 'basic')).error, 'already_claimed');
+  assert.equal((await s.claim(token, 'secret')).error, 'not_eligible');
+  for (const route of [ROUTES.warm, ROUTES.rush]) await s.run(token, 'tower', route);
+  assert.equal((await s.claim(token, 'secret')).error, 'not_eligible');
+  await s.run(token, 'tower', ROUTES.surprise);
+  assert.deepEqual(await s.claim(token, 'secret', 200), { code: 'TEST-S' });
+  const expected = { basic: 'TEST-A', secret: 'TEST-S' };
   assert.deepEqual((await s.bootstrap(token)).codes, expected);
   assert.deepEqual((await s.login('one')).bootstrap.codes, expected);
+
   const other = await s.login('two');
   assert.deepEqual(other.bootstrap.codes, {});
-  await s.play(other.token);
-  assert.equal((await s.claim(other.token)).error, 'pool_empty');
+  await s.run(other.token, 'tower', ROUTES.secret);
+  assert.equal((await s.claim(other.token, 'basic')).error, 'pool_empty');
   assert.deepEqual((await s.bootstrap(other.token)).codes, {});
 });
 
 test('Referral only on first registration, never self or client event', async t => {
   const s = await setup(t);
   const host = await s.login('host');
-  const ref = new URL(host.bootstrap.config.inviteUrl).searchParams.get('start')!.replace(/^ref_/, '');
+  const invite = new URL(host.bootstrap.config.inviteUrl);
+  assert.equal(`${invite.origin}${invite.pathname}`, 'https://t.me/ny_test_bot');
+  const command = parseCommand(`/start ${invite.searchParams.get('start')}`);
+  assert.equal(command?.action, 'start');
+  assert.match(command?.ref ?? '', /^[\w-]{12}$/);
+  const ref = command!.ref!;
   await s.login('host', ref);
   await s.login('existing');
   await s.login('existing', ref);
@@ -109,7 +136,7 @@ test('Referral only on first registration, never self or client event', async t 
   await s.event(host.token, { type: 'referral' }, 400);
   const { state } = await s.bootstrap(host.token);
   assert.equal(state.referrals, 1);
-  assert.equal(state.sparks, content.referralSparks);
+  assert.equal(state.sparks, content.sparks.referral);
 });
 
 test('Inactive campaign blocks events and codes', async t => {
@@ -117,8 +144,8 @@ test('Inactive campaign blocks events and codes', async t => {
   s.cfg.days = 1;
   const { token, bootstrap } = await s.login('one');
   assert.equal(bootstrap.config.day, 0);
-  assert.equal((await s.event(token, { type: 'start' }, 400)).error, 'campaign_over');
-  assert.equal((await s.claim(token)).error, 'campaign_over');
+  assert.equal((await s.event(token, { type: 'start', questId: 'tower' }, 400)).error, 'campaign_over');
+  assert.equal((await s.claim(token, 'basic')).error, 'campaign_over');
 });
 
 test('До старта кампании события закрыты, конфиг содержит дату старта', async t => {
@@ -128,11 +155,24 @@ test('До старта кампании события закрыты, конф
   assert.equal(bootstrap.config.campaignActive, false);
   assert.equal(bootstrap.config.startDate, '2027-01-03');
   assert.equal(bootstrap.config.day, 0);
-  assert.equal((await s.event(token, { type: 'start' }, 400)).error, 'campaign_over');
+  assert.equal((await s.event(token, { type: 'start', questId: 'tower' }, 400)).error, 'campaign_over');
+});
+
+test('Квесты открываются по порядку, старый клиент открывает первый', async t => {
+  const s = await setup(t);
+  const { token } = await s.login('one');
+  assert.equal((await s.event(token, { type: 'start', questId: 'express' }, 400)).error, 'quest_locked');
+  assert.equal((await s.event(token, { type: 'start', questId: 'nope' }, 400)).error, 'unknown_quest');
+  const legacy = await s.event(token, { type: 'start' });
+  assert.equal(legacy.state.questId, 'tower');
+  await s.run(token, 'tower', ROUTES.surprise);
+  const next = await s.event(token, { type: 'start', questId: 'express' });
+  assert.equal(next.state.questId, 'express');
+  assert.equal(next.state.sceneId, 'station');
 });
 
 test('Тестовый аккаунт играет до старта, получает тестовые коды и не трогает пул', async t => {
-  const s = await setup(t);
+  const s = await setup(t, cheap);
   s.cfg.start = '2027-01-03';
   s.cfg.superusers = ['dev:boss'];
   const codes = `/admin/codes?token=${s.cfg.adminToken}`;
@@ -144,23 +184,13 @@ test('Тестовый аккаунт играет до старта, получ
   assert.equal(boss.bootstrap.config.campaignActive, true);
   assert.equal(boss.bootstrap.config.day, 1);
 
-  const paths = [
-    ['wrap', 'skates', 'hares', 'marks', 'chimes'],
-    ['mittens', 'tea', 'hares', 'glasses', 'sing'],
-    ['alley', 'skates', 'race', 'crank', 'countdown'],
-    ['wrap', 'tin', 'lanterns', 'marks', 'pop'],
-    ['mittens', 'tea', 'hares', 'glasses', 'bell'],
-  ];
-  for (const choices of paths) {
-    await s.event(boss.token, { type: 'start' });
-    for (const choiceId of choices) await s.event(boss.token, { type: 'choose', choiceId });
-  }
+  for (const route of Object.values(ROUTES)) await s.run(boss.token, 'tower', route);
   s.advance();
   assert.equal((await s.event(boss.token, { type: 'claimDaily' })).result.gift.day, 1);
 
-  assert.deepEqual(await s.json('/api/reward/claim', { kind: 'basic' }, boss.token, 200), { code: 'TEST-BASIC' });
-  assert.deepEqual(await s.json('/api/reward/claim', { kind: 'secret' }, boss.token, 200), { code: 'TEST-SECRET' });
-  assert.equal((await s.json('/api/reward/claim', { kind: 'basic' }, boss.token, 409)).error, 'already_claimed');
+  assert.deepEqual(await s.claim(boss.token, 'basic', 200), { code: 'TEST-BASIC' });
+  assert.deepEqual(await s.claim(boss.token, 'secret', 200), { code: 'TEST-SECRET' });
+  assert.equal((await s.claim(boss.token, 'basic', 409)).error, 'already_claimed');
   assert.deepEqual((await s.bootstrap(boss.token)).codes, { basic: 'TEST-BASIC', secret: 'TEST-SECRET' });
 
   const page = await (await s.http(`/admin?token=${s.cfg.adminToken}`)).text();
@@ -172,7 +202,7 @@ test('Тестовый аккаунт играет до старта, получ
 
   const other = await s.login('one');
   assert.equal(other.bootstrap.player.superuser, undefined);
-  assert.equal((await s.event(other.token, { type: 'start' }, 400)).error, 'campaign_over');
+  assert.equal((await s.event(other.token, { type: 'start', questId: 'tower' }, 400)).error, 'campaign_over');
   await s.json('/api/reset', {}, other.token, 403);
 
   const fresh = await s.json('/api/reset', {}, boss.token, 200);
@@ -185,15 +215,15 @@ test('Тестовый аккаунт играет до старта, получ
 test('Separate rate limits per player expire after one minute', async t => {
   const s = await setup(t);
   const { token } = await s.login('one');
-  const event = { type: 'start' };
+  const event = { type: 'start', questId: 'tower' };
   for (let i = 0; i < 30; i++) await s.event(token, event);
   await s.event(token, event, 429);
-  for (let i = 0; i < 10; i++) await s.claim(token);
-  await s.claim(token, 429);
+  for (let i = 0; i < 10; i++) await s.claim(token, 'basic');
+  await s.claim(token, 'basic', 429);
   await s.event((await s.login('two')).token, event);
   s.advance();
   await s.event(token, event);
-  await s.claim(token);
+  await s.claim(token, 'basic');
 });
 
 test('Static allowlist, headers, body size, admin and session guards', async t => {
@@ -214,4 +244,22 @@ test('Static allowlist, headers, body size, admin and session guards', async t =
   assert.match(await (await s.http(`/admin/export.csv?token=${token}`)).text(), /^id,/);
   s.cfg.dev = false;
   await s.json('/api/session', { dev: true, devId: 'one' }, '', 403);
+});
+
+test('Состояние первой версии переносится при загрузке', async t => {
+  const s = await setup(t);
+  const { token } = await s.login('one');
+  const v1 = {
+    contentVersion: 1, sceneId: 'crossing', stats: { warmth: 4, time: 0, wit: 0 }, sparks: 60,
+    endings: ['warm'], secret: 2, runs: 1, lastEndingId: 'warm',
+    daily: { lastDate: '2027-01-01', streak: 1, days: 1 }, referrals: 0,
+  };
+  s.db.prepare('UPDATE players SET state=? WHERE id=?').run(JSON.stringify(v1), 'dev:one');
+  const { state } = await s.bootstrap(token);
+  assert.equal(state.questId, 'tower');
+  assert.equal(state.sceneId, 'crossing');
+  assert.deepEqual(state.quests, { tower: { runs: 1, secret: 2 } });
+  const next = await s.event(token, { type: 'choose', choiceId: 'hares' });
+  assert.equal(next.state.sceneId, 'tower');
+  assert.deepEqual((await s.bootstrap(token)).state, next.state);
 });

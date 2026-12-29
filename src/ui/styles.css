@@ -101,7 +101,7 @@ body:has(> .ny-game) { margin: 0; }
   overflow: hidden;
   position: relative;
   isolation: isolate;
-  padding: max(16px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px)) 18px 126px;
+  padding: max(16px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px)) 18px 18px;
 }
 .ny-game .sky::before, .ny-game .sky::after {
   content: '';
@@ -134,57 +134,21 @@ body:has(> .ny-game) { margin: 0; }
   text-shadow: 0 3px 14px #20155577;
 }
 .ny-game .sky p { margin: auto; max-width: 310px; color: #f0efff; font-size: .94rem; text-wrap: balance; }
-.ny-game .forest {
-  position: absolute;
-  inset: auto 0 0;
-  height: 118px;
-  max-width: 540px;
-  margin: auto;
-  pointer-events: none;
+.ny-game .art { overflow: hidden; line-height: 0; }
+.ny-game .art svg { display: block; width: 100%; height: auto; }
+.ny-game .art-head {
+  margin: 10px -18px -18px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 26%);
 }
-.ny-game .forest::after, .ny-game .forest::before {
-  content: '';
-  position: absolute;
-  width: 180%;
-  height: 72px;
-  left: -40%;
-  bottom: -34px;
-  border-radius: 50%;
-  background: var(--paper);
+.ny-game .art-head svg { flex: none; }
+.ny-game .page.scene .art-head, .ny-game .page.ending .art-head, .ny-game .page.gallery .art-head {
+  height: 92px;
+  display: flex;
+  align-items: flex-end;
 }
-.ny-game .forest::before { background: #cde6ff; transform: rotate(4deg); bottom: -30px; }
-.ny-game .pine {
-  position: absolute;
-  left: 50%;
-  bottom: 20px;
-  width: 90px;
-  height: 81px;
-  transform: translateX(-50%);
-  filter: drop-shadow(0 5px 4px #121d6433);
-}
-.ny-game .pine:nth-child(1), .ny-game .pine:nth-child(7) { left: 4%; scale: 1.25; opacity: .85; }
-.ny-game .pine:nth-child(2), .ny-game .pine:nth-child(6) { left: 20%; scale: .85; }
-.ny-game .pine:nth-child(3), .ny-game .pine:nth-child(5) { left: 31%; scale: .63; opacity: .7; }
-.ny-game .pine:nth-child(5) { left: 62%; }
-.ny-game .pine:nth-child(6) { left: 77%; }
-.ny-game .pine:nth-child(7) { left: 103%; }
-.ny-game .pine > i {
-  display: block;
-  position: absolute;
-  inset: auto 0 0;
-  height: 64%;
-  clip-path: polygon(50% 0, 100% 95%, 73% 89%, 50% 100%, 30% 89%, 0 95%);
-  background: linear-gradient(135deg, #acd8ff 36%, #425bb4 36%, #203476 80%);
-}
-.ny-game .pine > i:nth-child(2) { inset: auto 10% 22%; }
-.ny-game .pine > i:nth-child(3) { inset: auto 22% 45%; height: 55%; }
-.ny-game .pine:nth-child(4) > i {
-  background: radial-gradient(circle at 38% 72%, #ffdf71 2px, transparent 3px),
-    radial-gradient(circle at 63% 82%, #ff787e 2px, transparent 3px),
-    radial-gradient(circle at 54% 60%, white 1.5px, transparent 2.5px),
-    linear-gradient(135deg, #c0faff 34%, #159c9d 35%, #07507a);
-}
-.ny-game .star { position: absolute; inset: -19px 0 auto; color: #ffdf68; font: 25px/1 system-ui; text-shadow: 0 0 12px #ffc542; }
+.ny-game .story > .art { margin: -23px -18px 16px; border-radius: 23px 23px 0 0; }
+.ny-game .art-thumb { flex: 0 0 104px; width: 104px; border-radius: 13px; }
 .ny-game .body {
   display: grid;
   gap: 14px;
@@ -234,6 +198,18 @@ body:has(> .ny-game) { margin: 0; }
 .ny-game .url { margin: 13px 0; }
 .ny-game .clock { font-variant-numeric: tabular-nums; font-size: .95rem; text-align: center; color: var(--muted); }
 .ny-game .test-note { color: var(--muted); font-size: .82rem; text-align: center; margin: 16px 0 8px; }
+.ny-game .hint { color: var(--muted); margin-top: 10px; }
+.ny-game .quests { display: grid; gap: 8px; }
+.ny-game .quest-row { width: 100%; justify-content: flex-start; text-align: left; padding: 8px; background: var(--paper); font-weight: 400; }
+.ny-game .quest-row:disabled { opacity: .62; }
+.ny-game .quest-row > span:empty { display: none; }
+.ny-game .quest-row .details { display: grid; gap: 2px; }
+.ny-game .quest-row strong { font-size: 1rem; }
+.ny-game .quest-row small { color: var(--muted); font-size: .82rem; }
+.ny-game .quest-row .art-thumb { flex: 0 0 88px; width: 88px; border-radius: 11px; }
+.ny-game .progress.mini { margin: 8px 0 0; }
+.ny-game .progress.mini i { height: 6px; }
+.ny-game .story .progress { margin: 0 0 12px; }
 .ny-game .story, .ny-game .popup { text-align: center; padding: 23px 18px; }
 .ny-game .story p, .ny-game .popup p { margin-top: 13px; line-height: 1.55; }
 .ny-game .meter { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 22px; }
