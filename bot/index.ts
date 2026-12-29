@@ -19,10 +19,12 @@ interface Update {
 }
 
 export function parseCommand(text: string) {
-  // Канонический вид — /start ref_<код>; код без префикса тоже принимается.
-  const match = /^\/(start|stop)(?:@\w+)?(?:\s+(?:ref_)?([\w-]{12}))?$/.exec(text.trim());
+  const match = /^\/(start|stop)(?:@\w+)?(?:\s+(\S{1,64}))?$/.exec(text.trim());
   if (!match) return null;
-  return { action: match[1], ref: match[2] || null };
+  // Параметр запуска может быть любым (например, меткой из рассылки).
+  // Реферал — только 12-символьный код, с префиксом ref_ или без него.
+  const ref = match[2] ? /^(?:ref_)?([\w-]{12})$/.exec(match[2])?.[1] ?? null : null;
+  return { action: match[1], ref };
 }
 
 export function createBot(db: DatabaseSync, cfg: Config, request = fetch) {

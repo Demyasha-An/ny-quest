@@ -12,8 +12,11 @@ test('Parse referral commands', () => {
   assert.deepEqual(parseCommand('/start ref_xY-9_zAbC123'), { action: 'start', ref: 'xY-9_zAbC123' });
   assert.deepEqual(parseCommand('/start xY-9_zAbC123'), { action: 'start', ref: 'xY-9_zAbC123' });
   assert.deepEqual(parseCommand('/start'), { action: 'start', ref: null });
-  assert.equal(parseCommand('/start ref_!'), null);
-  assert.equal(parseCommand('/start short'), null);
+  assert.deepEqual(parseCommand('/start ny'), { action: 'start', ref: null });
+  assert.deepEqual(parseCommand('/start ref_!'), { action: 'start', ref: null });
+  assert.deepEqual(parseCommand('/stop'), { action: 'stop', ref: null });
+  assert.equal(parseCommand('/help'), null);
+  assert.equal(parseCommand('привет'), null);
 });
 
 test('Polling offset, deferred referral, launch URL, opt-out and reminder audience', async t => {
