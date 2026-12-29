@@ -1,7 +1,7 @@
 import type { Bootstrap, GameAdapter, RewardKind } from '../adapter/types.ts';
 import type { EventResult, GameEvent, StatKey } from '../core/types.ts';
 import { t } from './strings.ts';
-import { needsRefresh } from './refresh.ts';
+import { beforeStart, needsRefresh } from './refresh.ts';
 import './styles.css';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...children: (Node | string)[]) {
@@ -28,11 +28,15 @@ function landscape() {
   return forest;
 }
 
-function clock(at: string) {
+function clock(at: string, label = t.draw, done = t.drawn) {
   const remaining = Math.ceil((Date.parse(at) - Date.now()) / 1000);
-  if (!(remaining > 0)) return t.drawn;
+  if (!(remaining > 0)) return done;
   const time = [Math.floor(remaining / 3600) % 24, Math.floor(remaining / 60) % 60, remaining % 60];
-  return `${t.draw} · ${Math.floor(remaining / 86400)} ${t.days} ${time.map(n => String(n).padStart(2, '0')).join(':')}`;
+  return `${label} · ${Math.floor(remaining / 86400)} ${t.days} ${time.map(n => String(n).padStart(2, '0')).join(':')}`;
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(date));
 }
 
 async function copy(value: string, parent: HTMLElement) {
@@ -213,6 +217,7 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
   function hub(body: HTMLElement) {
     const { config, content, state } = data;
     const active = config.campaignActive;
+    const before = beforeStart(config);
     const n = state.endings.length;
     const total = content.endings.length;
     const progress = el('div', 'progress');
@@ -228,6 +233,8 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
         'daily wide', available ? '🎁' : '✓');
       daily.disabled = !available;
       panel.append(daily);
+    } else if (before) {
+      panel.append(el('p', '', t.soonText(formatDate(config.startDate))));
     } else {
       panel.append(el('p', '', t.runs(state.runs)));
     }
@@ -245,6 +252,12 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       }
       const countdown = el('div', 'clock', clock(config.drawAt));
       timer = window.setInterval(() => { countdown.textContent = clock(config.drawAt); }, 1000);
+      body.append(countdown);
+    }
+    if (before) {
+      const startAt = `${config.startDate}T00:00:00+03:00`;
+      const countdown = el('div', 'clock', clock(startAt, t.startsIn, t.soon));
+      timer = window.setInterval(() => { countdown.textContent = clock(startAt, t.startsIn, t.soon); }, 1000);
       body.append(countdown);
     }
     body.append(el('div', 'pair',
@@ -297,8 +310,9 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     const sky = el('header', 'sky', el('div', 'row counters', sparks, el('strong', '', icon('🔥'), t.streak(state.daily.streak))));
     const body = el('div', 'body');
     if (next === 'hub') {
-      sky.append(el('h1', '', config.campaignActive ? content.title : t.over),
-        el('p', '', config.campaignActive ? t.intro : t.thanks));
+      const before = beforeStart(config);
+      sky.append(el('h1', '', config.campaignActive ? content.title : before ? t.soon : t.over),
+        el('p', '', config.campaignActive ? t.intro : before ? t.soonIntro : t.thanks));
       hub(body);
     } else story(body);
     sky.append(landscape());

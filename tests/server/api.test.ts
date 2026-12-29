@@ -121,6 +121,16 @@ test('Inactive campaign blocks events and codes', async t => {
   assert.equal((await s.claim(token)).error, 'campaign_over');
 });
 
+test('До старта кампании события закрыты, конфиг содержит дату старта', async t => {
+  const s = await setup(t);
+  s.cfg.start = '2027-01-03';
+  const { token, bootstrap } = await s.login('one');
+  assert.equal(bootstrap.config.campaignActive, false);
+  assert.equal(bootstrap.config.startDate, '2027-01-03');
+  assert.equal(bootstrap.config.day, 0);
+  assert.equal((await s.event(token, { type: 'start' }, 400)).error, 'campaign_over');
+});
+
 test('Separate rate limits per player expire after one minute', async t => {
   const s = await setup(t);
   const { token } = await s.login('one');

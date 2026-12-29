@@ -15,6 +15,8 @@ export interface GameConfig {
   day: number;
   /** ISO дата жеребьёвки. */
   drawAt: string;
+  /** Дата старта кампании YYYY-MM-DD (МСК). */
+  startDate: string;
   cabinetUrl: string;
   /** Ссылка-приглашение в бота; пустая строка, если имя бота неизвестно. */
   inviteUrl: string;

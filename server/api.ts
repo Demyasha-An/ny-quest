@@ -102,7 +102,7 @@ export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dis
         state, player, content, rewards: rewards(db, content, id, state),
         codes: Object.fromEntries(gifts.map(g => [String(g.kind), String(g.code)])),
         config: {
-          today, day, campaignActive, drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl,
+          today, day, campaignActive, drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl, startDate: cfg.start,
           inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
         },
       };

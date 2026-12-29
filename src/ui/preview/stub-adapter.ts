@@ -6,7 +6,7 @@ export function stubAdapter(): GameAdapter {
   const data: Bootstrap = {
     player: { id: '1', name: 'Саша' }, content, codes: {},
     config: {
-      today: '2026-12-30', day: 2, drawAt: new Date(Date.now() + 153600000).toISOString(),
+      today: '2026-12-30', day: 2, drawAt: new Date(Date.now() + 153600000).toISOString(), startDate: '2026-12-30',
       cabinetUrl: 'https://example.org', inviteUrl: 'https://t.me/ny_preview_bot?start=ref_demo',
       campaignActive: true,
     },
