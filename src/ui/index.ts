@@ -262,13 +262,16 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     content.quests.forEach((quest, index) => {
       const status = all[index]!;
       const previous = content.quests[index - 1];
+      const resume = status.unlocked && state.questId === quest.id && state.sceneId !== null;
       const row = button('', () => openQuest(quest.id), status.unlocked ? 'quest-row' : 'quest-row locked');
       row.disabled = !status.unlocked;
       row.append(
         art(illustration(quest.cover), 'art-thumb'),
         el('span', 'details',
           el('strong', '', quest.title),
-          el('small', '', status.unlocked ? t.endings(status.found, status.total) : t.questLocked(previous?.title ?? ''))),
+          el('small', '', !status.unlocked
+            ? t.questLocked(previous?.title ?? '')
+            : resume ? `${t.resume} · ${t.endings(status.found, status.total)}` : t.endings(status.found, status.total))),
         icon(status.unlocked ? '›' : '🔒'),
       );
       list.append(row);
