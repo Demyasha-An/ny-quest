@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Создаёт в панели Rezeis пул уникальных промокодов через административный API.
+// Логин и пароль администратора запрашиваются на месте и нигде не сохраняются.
+//
+// Пример:
+//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --count 300 --percent 20 --expires 2027-01-15
+//
+// Готовые коды пишутся в файл, по одному на строку. Загрузите его в админке игры.
+
+import { randomBytes } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+function arg(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index > -1 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
+}
+
+const panel = arg('panel', '').replace(/\/+$/, '');
+const prefix = arg('prefix', 'NY');
+const count = Number(arg('count', '100'));
+const percent = Number(arg('percent', '20'));
+const expires = arg('expires', '');
+const out = arg('out', `promo-${prefix.toLowerCase()}.txt`);
+
+if (!panel || !Number.isInteger(count) || count < 1 || !Number.isInteger(percent) || percent < 1 || percent > 100) {
+  console.error('Нужны --panel, --count (целое больше нуля) и --percent (1..100).');
+  console.error('Пример: node scripts/promo-pool.mjs --panel https://panel.example.com --count 100 --percent 20');
+  process.exit(2);
+}
+if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) {
+  console.error('--expires должен быть в формате YYYY-MM-DD');
+  process.exit(2);
+}
+
+function ask(question) {
+  return new Promise((resolve) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
+function askHidden(question) {
+  const stdin = process.stdin;
+  if (!stdin.isTTY) return ask(question);
+  process.stdout.write(question);
+  const wasRaw = stdin.isRaw ?? false;
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.setEncoding('utf8');
+  return new Promise((resolve) => {
+    let value = '';
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') {
+          stdin.off('data', onData);
+          stdin.setRawMode(wasRaw);
+          stdin.pause();
+          process.stdout.write('\n');
+          resolve(value);
+          return;
+        }
+        if (ch === '\u0003') process.exit(130);
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1);
+          continue;
+        }
+        value += ch;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function makeCode() {
+  let tail = '';
+  for (const byte of randomBytes(8)) tail += alphabet[byte % alphabet.length];
+  return `${prefix}-${tail}`;
+}
+
+async function login(username, password, totpCode) {
+  const response = await fetch(`${panel}/api/admin/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, ...(totpCode ? { totpCode } : {}) }),
+  });
+  const data = await response.json().catch(() => null);
+  if (response.status === 401 && data?.message === 'totp_required') return null;
+  if (!response.ok || typeof data?.accessToken !== 'string') {
+    throw new Error(`Вход не выполнен (${response.status}): ${JSON.stringify(data)}`);
+  }
+  return data.accessToken;
+}
+
+async function main() {
+  const username = await ask('Логин администратора панели: ');
+  const password = await askHidden('Пароль: ');
+  let token = await login(username, password);
+  if (!token) {
+    token = await login(username, password, await ask('Код двухфакторной аутентификации: '));
+  }
+  if (!token) throw new Error('Не удалось войти');
+
+  const expiresAt = expires ? new Date(`${expires}T23:59:59.000Z`).toISOString() : undefined;
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    const code = makeCode();
+    const body = {
+      code,
+      isActive: true,
+      availability: 'ALL',
+      rewardType: 'PURCHASE_DISCOUNT',
+      reward: percent,
+      maxActivations: 1,
+      ...(expiresAt ? { expiresAt } : {}),
+    };
+    const response = await fetch(`${panel}/api/admin/promocodes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      console.error(`Остановлено на коде ${i + 1}: ${response.status} ${await response.text()}`);
+      break;
+    }
+    created.push(code);
+    if (created.length % 25 === 0) console.log(`Создано ${created.length}…`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+
+  writeFileSync(out, created.length ? `${created.join('\n')}\n` : '');
+  console.log(`Создано ${created.length} из ${count}. Файл: ${out}`);
+  console.log('Проверьте один код в кабинете и загрузите файл в админке игры.');
+  if (created.length !== count) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

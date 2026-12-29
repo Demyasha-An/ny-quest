@@ -1,8 +1,7 @@
 services:
   quest:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
+    image: ghcr.io/${IMAGE_OWNER:-demyasha-an}/ny-quest:${IMAGE_TAG:-latest}
+    pull_policy: always
     env_file: ../.env
     environment:
       DEV_MODE: "0"
