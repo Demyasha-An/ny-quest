@@ -1,0 +1,30 @@
+/* Экран «откройте игру в Telegram» — вне Telegram, до монтирования игры. */
+.ny-gate {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #f4f6ff;
+  background: linear-gradient(160deg, #101a3a 0%, #1b2a6b 55%, #7a1f2b 100%);
+}
+
+.ny-gate h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.ny-gate p {
+  margin: 0;
+  max-width: 22em;
+  font-size: 16px;
+  line-height: 1.5;
+  opacity: 0.85;
+}

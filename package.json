@@ -1,0 +1,22 @@
+{
+  "name": "ny-quest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --dev",
+    "start": "node dist/server.js",
+    "dev": "node server/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,42 @@
+import { randomBytes } from 'node:crypto';
+
+export function config(env: NodeJS.ProcessEnv = process.env) {
+  const dev = env.DEV_MODE === '1';
+  function required(key: string, fallback = '') {
+    const value = env[key]?.trim();
+    if (!dev && !value) throw new Error(`Missing ${key}`);
+    return value || fallback;
+  }
+  function integer(key: string, fallback: number, min: number, max: number) {
+    const n = Number(env[key] || fallback);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`Invalid ${key}`);
+    return n;
+  }
+  const start = env.CAMPAIGN_START || '2027-01-01';
+  if (!/^\d{4}-\d\d-\d\d$/.test(start) || new Date(start).toISOString().slice(0, 10) !== start)
+    throw new Error('Invalid CAMPAIGN_START');
+  const port = integer('PORT', 8080, 0, 65535);
+  return {
+    dev, port, start,
+    publicUrl: required('PUBLIC_URL', `http://localhost:${port}`),
+    cabinetUrl: required('CABINET_URL'),
+    botToken: required('BOT_TOKEN'),
+    botUsername: env.BOT_USERNAME?.replace(/^@/, '') || '',
+    secret: required('SESSION_SECRET', randomBytes(32).toString('hex')),
+    adminToken: required('ADMIN_TOKEN'),
+    dbPath: env.DB_PATH || './data/ny-quest.db',
+    contentPath: env.CONTENT_PATH || './content/quest.json',
+    days: integer('CAMPAIGN_DAYS', 8, 1, 366),
+    drawAt: env.DRAW_AT || '2027-01-08T20:00:00+03:00',
+    reminderHour: integer('REMINDER_HOUR_MSK', 12, 0, 23),
+  };
+}
+export type Config = ReturnType<typeof config>;
+
+export function campaign(cfg: Config, now = Date.now()) {
+  const local = new Date(now + 3 * 3600000);
+  const today = local.toISOString().slice(0, 10);
+  const n = 1 + (Date.parse(today) - Date.parse(cfg.start)) / 86400000;
+  const day = n >= 1 && n <= cfg.days ? n : 0;
+  return { today, day, campaignActive: day !== 0, hour: local.getUTCHours() };
+}

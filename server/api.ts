@@ -1,0 +1,156 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DatabaseSync } from 'node:sqlite';
+import { applyEvent } from '../src/core/index.ts';
+import type { Content, GameEvent } from '../src/core/types.ts';
+import type { Bootstrap, EventResponse } from '../src/adapter/types.ts';
+import type { Config } from './config.ts';
+import { campaign } from './config.ts';
+import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
+import { loadPlayer, register, save, transaction } from './db.ts';
+import { claim, isKind, rewards } from './rewards.ts';
+import { addCodes, adminAllowed, adminPage, exportCsv } from './admin.ts';
+import { serveStatic } from './static.ts';
+
+async function body(req: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 65536) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function limiter() {
+  const buckets = new Map<string, number[]>();
+  let sweep = 0;
+  return (key: string, max: number, now: number) => {
+    const cutoff = now - 60000;
+    if (now >= sweep) {
+      for (const [k, times] of buckets) if (times.at(-1)! <= cutoff) buckets.delete(k);
+      sweep = now + 60000;
+    }
+    const times = (buckets.get(key) || []).filter(t => t > cutoff);
+    if (times.length >= max) return false;
+    times.push(now);
+    buckets.set(key, times);
+    return true;
+  };
+}
+
+function clientEvent(value: unknown, today: string, day: number): GameEvent | null {
+  if (!value || typeof value !== 'object' || !('type' in value)) return null;
+  if (value.type === 'start') return { type: 'start' };
+  if (value.type === 'claimDaily') return { type: 'claimDaily', date: today, day };
+  if (value.type === 'choose' && 'choiceId' in value && typeof value.choiceId === 'string')
+    return { type: 'choose', choiceId: value.choiceId };
+  return null;
+}
+
+export function api(cfg: Config, db: DatabaseSync, content: Content, root = 'dist', clock = Date.now) {
+  const allow = limiter();
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    function json(status: number, data: unknown) {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
+    }
+    const fail = (status: number, error: string) => json(status, { error });
+    const [path = '', search] = (req.url || '').split('?', 2);
+    const route = `${req.method} ${path}`;
+    if (Number(req.headers['content-length']) > 65536) return fail(413, 'too_large');
+    const raw = req.method === 'POST' ? await body(req) : '';
+    if (raw === null) return fail(413, 'too_large');
+    if (route === 'GET /api/health') return json(200, { ok: true });
+    if (path === '/admin' || path.startsWith('/admin/')) {
+      const params = new URLSearchParams(search);
+      if (!adminAllowed(params, cfg.adminToken)) return fail(403, 'forbidden');
+      if (route === 'GET /admin') {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(adminPage(db));
+        return;
+      }
+      if (route === 'GET /admin/export.csv') {
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="players.csv"');
+        res.end(exportCsv(db));
+        return;
+      }
+      if (route === 'POST /admin/codes') {
+        const result = addCodes(db, params.get('kind'), raw);
+        return result ? json(200, result) : fail(400, 'bad_codes');
+      }
+      return fail(404, 'not_found');
+    }
+    if (!path.startsWith('/api/') && req.method === 'GET') return serveStatic(root, path, res);
+    let data: Record<string, unknown> = {};
+    if (req.method === 'POST') {
+      try {
+        data = JSON.parse(raw);
+      } catch { return fail(400, 'bad_json'); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(400, 'bad_json');
+    }
+    const now = clock();
+    const { today, day, campaignActive } = campaign(cfg, now);
+    function bootstrap(id: string): Bootstrap {
+      const { state, player, referralCode } = loadPlayer(db, id)!;
+      const gifts = db.prepare('SELECT kind,code FROM gifts WHERE player=?').all(id);
+      return {
+        state, player, content, rewards: rewards(db, content, id, state),
+        codes: Object.fromEntries(gifts.map(g => [String(g.kind), String(g.code)])),
+        config: {
+          today, day, campaignActive, drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl,
+          inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
+        },
+      };
+    }
+    if (route === 'POST /api/session') {
+      if (data.dev === true && !cfg.dev) return fail(403, 'forbidden');
+      const player = data.dev === true ? devPlayer(data.devId)
+        : verifyTelegram(typeof data.initData === 'string' ? data.initData : '', cfg.botToken, now);
+      if (!player) return fail(401, 'unauthorized');
+      const initial = transaction(db, () => {
+        register(db, content, player, data.ref, campaignActive);
+        return bootstrap(player.id);
+      });
+      return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: initial });
+    }
+    if (!['GET /api/bootstrap', 'POST /api/event', 'POST /api/reward/claim'].includes(route))
+      return fail(404, 'not_found');
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+    const id = bearer && verifySession(bearer, cfg.secret, now);
+    if (!id || (!cfg.dev && id.startsWith('dev:')) || !loadPlayer(db, id)) return fail(401, 'unauthorized');
+    if (route === 'GET /api/bootstrap') return json(200, bootstrap(id));
+    const eventRoute = route === 'POST /api/event';
+    if (!allow(`${route}:${id}`, eventRoute ? 30 : 10, now)) return fail(429, 'rate_limited');
+    if (!campaignActive) return fail(eventRoute ? 400 : 409, 'campaign_over');
+    if (!eventRoute) {
+      const kind = data.kind;
+      if (!isKind(kind)) return fail(400, 'bad_kind');
+      const result = transaction(db, () => claim(db, content, id, loadPlayer(db, id)!.state, kind));
+      return json('error' in result ? 409 : 200, result);
+    }
+    const event = clientEvent(data.event, today, day);
+    if (!event) return fail(400, 'unknown_event');
+    const response = transaction(db, () => {
+      const result = applyEvent(content, loadPlayer(db, id)!.state, event);
+      if (!result.ok) return { error: result.error };
+      save(db, id, result.state);
+      return {
+        state: result.state, result: result.result, rewards: rewards(db, content, id, result.state),
+      } satisfies EventResponse;
+    });
+    json('error' in response ? 400 : 200, response);
+  }
+
+  return createServer((req, res) => {
+    handle(req, res).catch(() => {
+      console.error('HTTP request failed');
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end('{"error":"internal"}');
+    });
+  });
+}

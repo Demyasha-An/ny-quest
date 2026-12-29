@@ -1,0 +1,9 @@
+**
+!package*.json
+!build.mjs
+!tsconfig.json
+!src/**
+!content/**
+!public/**
+!server/**
+!bot/**
