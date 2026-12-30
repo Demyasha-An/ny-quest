@@ -133,7 +133,7 @@ export function save(db: DatabaseSync, id: string, state: GameState) {
 }
 
 // Called inside the session transaction. Starting the bot alone does not create a player.
-export function register(db: DatabaseSync, content: Content, player: Player, ref: unknown, _active: boolean) {
+export function register(db: DatabaseSync, content: Content, player: Player, ref: unknown, _active: boolean, allowReferral = true) {
   const { id, name } = player;
   const pending = db.prepare('SELECT pending FROM chats WHERE id=?').get(id)?.pending;
   const exists = !!loadPlayer(db, id);
@@ -144,7 +144,7 @@ export function register(db: DatabaseSync, content: Content, player: Player, ref
   }
   db.prepare('UPDATE chats SET pending=NULL WHERE id=?').run(id);
   // Only the first registration can establish a referral, even before launch.
-  if (exists) return;
+  if (exists || !allowReferral) return;
   // Telegram sends ref_<code>, while the bot stores just the 12-character code.
   const raw = pending || ref;
   if (typeof raw !== 'string') return;

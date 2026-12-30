@@ -31,5 +31,5 @@ export function dayBonus(state: GameState, today: string) {
 
 /** До старта и у суперюзеров награды тестовые: дни к подписке не начисляются. */
 export function isTest(data: Bootstrap) {
-  return data.config.today < data.config.startDate || data.player.superuser === true || data.player.id.startsWith('dev:');
+  return data.config.trainingOnly === true || data.config.today < data.config.startDate || data.player.superuser === true || data.player.id.startsWith('dev:');
 }

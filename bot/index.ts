@@ -67,8 +67,10 @@ export function createBot(db: DatabaseSync, cfg: Config, request = fetch) {
     } else {
       db.prepare(`INSERT INTO chats(id,chat,pending,enabled) VALUES(?,?,?,1)
         ON CONFLICT(id) DO UPDATE SET chat=excluded.chat,
-          pending=coalesce(chats.pending,excluded.pending),enabled=1`).run(id, chat, command.ref);
-      await send(chat, strings.start);
+          pending=coalesce(chats.pending,excluded.pending),enabled=1`).run(id, chat, cfg.trainingOnly ? null : command.ref);
+      await send(chat, cfg.trainingOnly
+        ? '🎁 «Подари подарок» · Открытая тренировка\n\nБросай подарки в трубы без дыма и заполняй шкалу шара. Рейтинг тренировочный. Подписку не проверяем, дни и призы не выдаём. Прогресс не переносится в турнир.'
+        : strings.start);
     }
   }
   async function reminders(clock = Date.now) {

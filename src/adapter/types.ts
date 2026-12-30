@@ -33,6 +33,7 @@ export interface GameConfig {
   campaignActive: boolean;
   /** Временный открытый режим: проверка участия отключена. */
   openAccess: boolean;
+  trainingOnly?: boolean;
 }
 
 export interface Bootstrap {

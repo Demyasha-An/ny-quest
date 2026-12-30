@@ -83,6 +83,35 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   return { db, content, login, seed, event, call, playRound, seen, left, trial, offline, tick, now: () => now };
 }
 
+test('training only: реальные результаты без запросов панели, рефералов и наград даже после старта', async t => {
+  const { db, content, login, event, call, playRound, seen } = await setup(t, {
+    TRAINING_ONLY: '1', OPEN_ACCESS: '0', BOT_USERNAME: 'example',
+  });
+  const { bootstrap } = await login('1');
+  assert.equal(bootstrap.config.trainingOnly, true);
+  assert.equal(bootstrap.config.inviteUrl, '');
+  assert.equal(bootstrap.config.cabinetUrl, '');
+  assert.equal(bootstrap.subscription.status, 'disabled');
+  await login('2', loadGame(db, '1', content)!.referralCode);
+  assert.equal(db.prepare('SELECT * FROM referrals').get(), undefined);
+  assert.equal((await call('/api/subscription', undefined, '1')).status, 'disabled');
+  assert.equal((await call('/api/bootstrap', undefined, '1')).config.day, 0);
+  assert.equal((await call('/api/leaderboard', undefined, '1')).total, 0);
+  await playRound('1');
+  assert.deepEqual((await call('/api/leaderboard', undefined, '1')).top, [{ place: 1, name: 'p1', catches: 1 }]);
+  const { state } = loadGame(db, '1', content)!;
+  state.tapper.count = content.tapper.goal - 1;
+  save(db, '1', state);
+  const { result } = await event('1', { type: 'tap' });
+  assert.equal(result.tapperDone, true);
+  assert.equal(result.daysGained, 0);
+  assert.equal(db.prepare('SELECT * FROM days_ledger').get(), undefined);
+  assert.equal(db.prepare("SELECT value FROM kv WHERE key='phase'").get()?.value, 'prestart');
+  await call('/admin/days.csv?token=admin', undefined, undefined, 409);
+  assert.equal((await call('/admin/draw?token=admin', '', undefined, 409)).error, 'training_only');
+  assert.deepEqual(seen, []);
+});
+
 test('session + stale bearer fail closed, eligibility expires and failures are retried', async t => {
   const { left, login, trial, offline, event, tick, call } = await setup(t);
   left.add('1');

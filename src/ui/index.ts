@@ -2,7 +2,6 @@ import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
 import { glyph, winter } from './center-art.ts';
 import { mountClicker } from './clicker.ts';
-import { demoRating, trainingRating } from './demo-rating.ts';
 import { giftBox } from './gift-box.ts';
 import { parcel, play } from './gift-game.ts';
 import { logo } from './logo.ts';
@@ -194,29 +193,21 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     } catch (e) { busy = false; failure(e, load); }
   }
 
-  async function rating(body: HTMLElement, showDemo = true) {
+  async function rating(body: HTMLElement) {
     await queue;
-    const canPreview = (__DEV__ && adapter.kind === 'dev') || trainingRating(data.config);
-    const preview = canPreview && showDemo;
-    const { top, me } = preview ? demoRating() : await adapter.leaderboard();
+    const { top, me } = await adapter.leaderboard();
     if (!body.isConnected) return;
-    if (!preview) displayScore(me?.catches ?? ratingPoints(data.state));
+    displayScore(me?.catches ?? ratingPoints(data.state));
     body.innerHTML = `<h1>Рейтинг</h1><section class="card">
-      <div class="row"><h2>${preview ? 'Место в демо' : 'Моё место'}</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
+      <div class="row"><h2>Моё место</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
       <p>${me ? `Очков: ${me.catches}` : data.player.superuser || data.player.id.startsWith('dev:')
         ? 'Тестовый аккаунт не участвует в рейтинге.' : 'Заверши попытку, чтобы попасть в рейтинг.'}</p>
-      <p class="rule">Складываем очки всех завершённых попыток, бонусы серии и очки за друзей. При равенстве выше тот, кто набрал сумму раньше.</p></section>
-      <section class="card"><h2>${preview ? 'Топ-20 · Демо' : 'Топ-20'}</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
+      <p class="rule">${data.config.trainingOnly ? 'Тренировочные очки и бонусы серии не переносятся в турнир.' : 'Складываем очки всех завершённых попыток, бонусы серии и очки за друзей.'} При равенстве выше тот, кто набрал сумму раньше.</p></section>
+      <section class="card"><h2>Топ-20</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
       <tbody>${top.slice(0,20).map(p => `<tr class="${me?.place === p.place ? 'mine' : ''}"><td>${p.place}</td>
       <td>${escape(p.name)}</td><td>${p.catches}</td></tr>`).join('')}</tbody></table>` : '<p>Здесь появятся первые результаты.</p>'}</section>`;
     const panel = body.querySelector('section')!;
-    if (canPreview) {
-      if (preview) panel.insertAdjacentHTML('beforeend', '<p class="rule">Пример с вымышленными игроками. Очки в шапке — твои настоящие.</p>');
-      panel.append(button(preview ? 'Показать реальный рейтинг' : 'Посмотреть демо', () => {
-        void rating(body, !preview).catch(error => failure(error, load));
-      }, 'secondary'));
-    }
-    if (!preview) playAction(panel, remaining() === data.content.game.attemptsPerDay ? t.play : t.replay);
+    playAction(panel, remaining() === data.content.game.attemptsPerDay ? t.play : t.replay);
   }
 
   async function prizes(body: HTMLElement) {
@@ -232,7 +223,8 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     const at = new Date(drawAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
     body.innerHTML = `<h1>Призы</h1><section class="card draw">
       <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2>
-      <p class="when"><time datetime="${escape(drawAt)}">${date(drawAt).replace(' г.', '')}</time><span>${at} МСК</span></p></section>
+      <p class="when"><time datetime="${escape(drawAt)}">${date(drawAt).replace(' г.', '')}</time><span>${at} МСК</span></p>
+      ${data.config.trainingOnly ? '<p>Призы — за турнир. Тренировочные результаты не учитываются.</p>' : ''}</section>
       ${podium ? `<section class="card podium-card"><h2>Главные призы</h2><div class="podium">${podium}</div></section>` : ''}
       <section class="card"><h2>Остальные места</h2><table><thead><tr><th>Место</th><th>Приз</th></tr></thead>
       <tbody>${rest.map(({ places: [a,b], title }) => `<tr class="${mine && mine.place >= a && mine.place <= b ? 'mine' : ''}">
@@ -255,15 +247,17 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     const { inviter, invited, minTaps, maxFriends } = content.referral;
     const series = streak(state, config.today);
     body.innerHTML = `<h1>Профиль</h1><section class="card"><h2>${escape(player.name)}</h2>
+      ${config.trainingOnly ? '<p>Тренировка без проверки подписки и выдачи наград.</p>' : `
       <div class="row">Дней к подписке<b>${earnedDays ?? 0}</b></div>
       <div class="row">Ожидают переноса<b>${pendingDays ?? 0}</b></div>
-      <p>${isTest(data) ? 'Тест: дни не начисляются.' : 'Дни переносит администратор.'}</p>
+      <p>${isTest(data) ? 'Тест: дни не начисляются.' : 'Дни переносит администратор.'}</p>`}
       <div class="row">Серия<b>${series.days ? `${days(series.days)}${series.boost ? ` · +${series.boost}%` : ''}` : 'прервана'}</b></div>
       <div class="row">Очки рейтинга<b>${ratingPoints(state)}</b></div></section>
-      ${state.points > 0 || (pendingPoints ?? 0) > 0 ? `<section class="card"><h2>Архив начислений</h2>
+      ${!config.trainingOnly && (state.points > 0 || (pendingPoints ?? 0) > 0) ? `<section class="card"><h2>Архив начислений</h2>
       <p>Эти баллы d3mvpn не входят в рейтинг.</p>
       <div class="row">Всего<b>${state.points}</b></div>
       <div class="row">Ожидают переноса в кабинет<b>${pendingPoints ?? 0}</b></div></section>` : ''}`;
+    if (config.trainingOnly) return;
     mountSubscription(body, config.cabinetUrl, adapter);
     const friends = document.createElement('section');
     friends.className = 'card';

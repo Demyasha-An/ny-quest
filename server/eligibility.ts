@@ -4,6 +4,11 @@ import { createSubscriptionReader } from './rezeis.ts';
 export type Verdict = { ok: true } | { ok: false; reason: 'channel' | 'subscription' | 'unavailable' };
 
 export function participation(cfg: Config, request: (url: string, init: RequestInit) => Promise<Response>, clock: () => number) {
+  if (cfg.trainingOnly) return {
+    check: async (_id: string, strict = false): Promise<Verdict> =>
+      strict ? { ok: false, reason: 'unavailable' } : { ok: true },
+    read: async (_id: string) => ({ status: 'disabled' } as const),
+  };
   const reader = createSubscriptionReader(cfg, request, clock);
   const cache = new Map<string, { member: boolean; at: number }>();
   const unavailable = { ok: false, reason: 'unavailable' } as const;

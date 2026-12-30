@@ -16,7 +16,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
   if (!/^\d{4}-\d\d-\d\d$/.test(start) || new Date(start).toISOString().slice(0, 10) !== start)
     throw new Error('Invalid CAMPAIGN_START');
   const port = integer('PORT', 8080, 0, 65535);
-  const origin = env.REZEIS_ORIGIN?.trim() || '';
+  const trainingOnly = env.TRAINING_ONLY === '1';
+  const origin = trainingOnly ? '' : env.REZEIS_ORIGIN?.trim() || '';
   if (origin) {
     const url = new URL(origin);
     if (url.protocol !== 'https:' || ![url.origin, `${url.origin}/`].includes(origin))
@@ -32,14 +33,15 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     channelUrl: env.CHANNEL_URL?.trim() || (username ? `https://t.me/${username}` : ''),
     dev, port, start,
     /** Временный доступ к игре без проверки участия; на розыгрыш не распространяется. */
-    openAccess: env.OPEN_ACCESS === '1',
+    trainingOnly,
+    openAccess: trainingOnly || env.OPEN_ACCESS === '1',
     rezeis: {
       origin: origin.replace(/\/$/, ''),
-      key: env.REZEIS_API_KEY?.trim() || '',
+      key: trainingOnly ? '' : env.REZEIS_API_KEY?.trim() || '',
       previewId: dev ? env.REZEIS_DEV_TELEGRAM_ID?.trim() || '' : '',
     },
     publicUrl: required('PUBLIC_URL', `http://localhost:${port}`),
-    cabinetUrl: required('CABINET_URL'),
+    cabinetUrl: trainingOnly ? '' : required('CABINET_URL'),
     botToken: required('BOT_TOKEN'),
     botUsername: env.BOT_USERNAME?.replace(/^@/, '') || '',
     secret: required('SESSION_SECRET', randomBytes(32).toString('hex')),
@@ -59,6 +61,6 @@ export function campaign(cfg: Config, now = Date.now()) {
   const local = new Date(now + 3 * 3600000);
   const today = local.toISOString().slice(0, 10);
   const n = 1 + (Date.parse(today) - Date.parse(cfg.start)) / 86400000;
-  const day = n >= 1 && n <= cfg.days ? n : 0;
+  const day = !cfg.trainingOnly && n >= 1 && n <= cfg.days ? n : 0;
   return { today, day, campaignActive: day !== 0, hour: local.getUTCHours() };
 }

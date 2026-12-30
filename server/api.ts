@@ -122,6 +122,7 @@ export function api(
     if (path === '/admin' || path.startsWith('/admin/')) {
       const params = new URLSearchParams(search);
       if (!adminAllowed(params, cfg.adminToken)) return fail(403, 'forbidden');
+      if (cfg.trainingOnly && route !== 'GET /admin') return fail(409, 'training_only');
       if (route === 'GET /admin') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.end(adminPage(db, content, cfg.superusers));
@@ -181,8 +182,8 @@ export function api(
           codes: Object.fromEntries(codes.map(g => [String(g.kind), String(g.code)])),
           config: {
             ...urls, today, day, campaignActive: !closed && (live || superuser), openAccess: cfg.openAccess,
-            drawAt: cfg.drawAt, startDate: cfg.start,
-            inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${loaded.referralCode}` : '',
+            drawAt: cfg.drawAt, startDate: cfg.start, trainingOnly: cfg.trainingOnly,
+            inviteUrl: !cfg.trainingOnly && cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${loaded.referralCode}` : '',
           },
         };
       });
@@ -194,7 +195,7 @@ export function api(
       if (!player) return fail(401, 'unauthorized');
       const verdict = await access.check(player.id);
       if (!verdict.ok) return denied(verdict.reason);
-      transaction(db, () => register(db, content, player, data.ref, live));
+      transaction(db, () => register(db, content, player, data.ref, live, !cfg.trainingOnly));
       return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: await bootstrap(player.id) });
     }
     if (!['GET /api/bootstrap', 'GET /api/subscription', 'GET /api/leaderboard', 'GET /api/prizes',
@@ -255,6 +256,7 @@ export function api(
       let { state, result } = applied;
       if (event.type === 'roundStart') db.prepare(`INSERT INTO attempts VALUES(?,1)
         ON CONFLICT(player) DO UPDATE SET total=total+1`).run(id);
+      if (cfg.trainingOnly) result.daysGained = 0;
       if (result.tapperDone && real) recordDays(db, id, result.daysGained, today, now);
       if (host) {
         const bonus = confirm(db, content, host, id, state, now);
