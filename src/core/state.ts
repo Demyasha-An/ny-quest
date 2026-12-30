@@ -40,16 +40,24 @@ export function migrateState(content: Content, raw: unknown): GameState {
 
   let questId: string | null = null;
   let sceneId: string | null = null;
+  const paidOf = (questId: string, value: unknown): string[] => {
+    const quest = getQuest(content, questId);
+    if (!quest || !isRecord(value) || !Array.isArray(value.paid)) return [];
+    return value.paid.filter((id): id is string =>
+      typeof id === 'string' && quest.scenes.some(scene => scene.choices.some(choice => choice.id === id)));
+  };
   if (isRecord(rawQuests)) {
     for (const [id, value] of Object.entries(rawQuests)) {
-      if (isRecord(value) && getQuest(content, id)) quests[id] = { runs: num(value.runs), secret: num(value.secret) };
+      if (isRecord(value) && getQuest(content, id)) {
+        quests[id] = { runs: num(value.runs), secret: num(value.secret), paid: paidOf(id, value) };
+      }
     }
     if (typeof raw.questId === 'string' && getQuest(content, raw.questId)) questId = raw.questId;
     if (questId && typeof raw.sceneId === 'string' && getQuest(content, questId)?.scenes.some(scene => scene.id === raw.sceneId)) {
       sceneId = raw.sceneId;
     }
   } else {
-    quests[first] = { runs: num(raw.runs), secret: num(raw.secret) };
+    quests[first] = { runs: num(raw.runs), secret: num(raw.secret), paid: [] };
     if (typeof raw.sceneId === 'string' && getQuest(content, first)?.scenes.some(scene => scene.id === raw.sceneId)) {
       questId = first;
       sceneId = raw.sceneId;

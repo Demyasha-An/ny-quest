@@ -166,6 +166,29 @@ test('Referral only on first registration, never self or client event', async t 
   assert.deepEqual(state.achievements, ['friend-1']);
 });
 
+test('Приглашение, полученное до старта кампании, начисляется после старта', async t => {
+  const s = await setup(t);
+  const host = await s.login('host');
+  const ref = new URL(host.bootstrap.config.inviteUrl).searchParams.get('start')!.replace('ref_', '');
+  s.cfg.start = '2027-01-03';
+  s.db.prepare('INSERT INTO chats VALUES(?,?,?,?,?)').run('dev:guest', 'chat', ref, 1, null);
+
+  const before = await s.login('guest');
+  assert.equal(before.bootstrap.config.campaignActive, false);
+  assert.equal((await s.bootstrap(host.token)).state.referrals, 0);
+
+  s.cfg.start = '2027-01-01';
+  await s.login('guest');
+  const { state } = await s.bootstrap(host.token);
+  assert.equal(state.referrals, 1);
+  assert.equal(state.sparks, content.sparks.referral + content.achievements.find(a => a.id === 'friend-1')!.sparks);
+
+  // Повторный вход и параметр клиента не начисляют второй раз.
+  await s.login('guest');
+  await s.login('guest', `ref_${ref}`);
+  assert.equal((await s.bootstrap(host.token)).state.referrals, 1);
+});
+
 test('Inactive campaign blocks events and codes', async t => {
   const s = await setup(t);
   s.cfg.days = 1;
@@ -293,7 +316,7 @@ test('Состояние первой версии переносится при
   const { state } = await s.bootstrap(token);
   assert.equal(state.questId, 'tower');
   assert.equal(state.sceneId, 'crossing');
-  assert.deepEqual(state.quests, { tower: { runs: 1, secret: 2 } });
+  assert.deepEqual(state.quests, { tower: { runs: 1, secret: 2, paid: [] } });
   const next = await s.event(token, { type: 'choose', choiceId: 'hares' });
   assert.equal(next.state.sceneId, 'tower');
   assert.deepEqual((await s.bootstrap(token)).state, next.state);

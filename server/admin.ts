@@ -25,13 +25,17 @@ function escape(value: string): string {
 
 export function adminPage(db: DatabaseSync, content: Content, hidden: readonly string[] = []) {
   // Тестовые аккаунты в статистику не попадают.
-  const where = hidden.length ? ` WHERE id NOT IN (${hidden.map(() => '?').join(',')})` : '';
+  const marks = hidden.map(() => '?').join(',');
+  const where = hidden.length ? ` WHERE id NOT IN (${marks})` : '';
+  const invited = hidden.length
+    ? `SELECT count(*) n FROM referrals WHERE host NOT IN (${marks}) AND guest NOT IN (${marks})`
+    : 'SELECT count(*) n FROM referrals';
   const stats = db.prepare(`SELECT count(*) players,
     count(*) FILTER(WHERE json_array_length(state,'$.endings')>0) finished,
-    (SELECT count(*) FROM referrals) invited FROM players${where}`).get(...hidden)!;
+    (${invited}) invited FROM players${where}`).get(...hidden, ...hidden)!;
   const pools = content.rewards.map(reward => {
-    const row = db.prepare(`SELECT count(*) total, count(g.player) issued FROM codes c
-      LEFT JOIN gifts g ON c.code=g.code WHERE c.kind=?`).get(reward.id)!;
+    const row = db.prepare(`SELECT (SELECT count(*) FROM codes WHERE kind=?) total,
+      (SELECT count(*) FROM gifts WHERE kind=?) issued`).get(reward.id, reward.id)!;
     return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}</li>`;
   });
   const options = content.rewards.map(reward =>

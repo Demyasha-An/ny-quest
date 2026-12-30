@@ -47,23 +47,32 @@ export function openDb(path: string) {
 function migrateCodes(db: DatabaseSync) {
   const sql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='codes'").get()?.sql ?? '');
   if (!/CHECK\s*\(\s*kind\s+IN/i.test(sql)) return;
-  db.exec(`
-    PRAGMA foreign_keys=OFF;
-    CREATE TABLE codes_v2(
-      code TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(code,kind)
-    );
-    CREATE TABLE gifts_v2(
-      player TEXT NOT NULL REFERENCES players(id), kind TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
-      PRIMARY KEY(player,kind), FOREIGN KEY(code,kind) REFERENCES codes_v2(code,kind)
-    );
-    INSERT OR IGNORE INTO codes_v2 SELECT code,kind FROM codes;
-    INSERT OR IGNORE INTO gifts_v2 SELECT player,kind,code FROM gifts;
-    DROP TABLE gifts;
-    DROP TABLE codes;
-    ALTER TABLE codes_v2 RENAME TO codes;
-    ALTER TABLE gifts_v2 RENAME TO gifts;
-    PRAGMA foreign_keys=ON;
-  `);
+  // foreign_keys нельзя переключить внутри транзакции, поэтому выключаем до неё и включаем после.
+  db.exec('PRAGMA foreign_keys=OFF');
+  try {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE codes_v2(
+        code TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(code,kind)
+      );
+      CREATE TABLE gifts_v2(
+        player TEXT NOT NULL REFERENCES players(id), kind TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(player,kind), FOREIGN KEY(code,kind) REFERENCES codes_v2(code,kind)
+      );
+      INSERT OR IGNORE INTO codes_v2 SELECT code,kind FROM codes;
+      INSERT OR IGNORE INTO gifts_v2 SELECT player,kind,code FROM gifts;
+      DROP TABLE gifts;
+      DROP TABLE codes;
+      ALTER TABLE codes_v2 RENAME TO codes;
+      ALTER TABLE gifts_v2 RENAME TO gifts;
+      COMMIT;
+    `);
+  } catch (error) {
+    db.exec('ROLLBACK');
+    db.exec('PRAGMA foreign_keys=ON');
+    throw error;
+  }
+  db.exec('PRAGMA foreign_keys=ON');
   const broken = db.prepare('PRAGMA foreign_key_check').all();
   if (broken.length) throw new Error('Broken foreign keys after codes migration');
 }
@@ -104,16 +113,20 @@ export function save(db: DatabaseSync, id: string, state: GameState) {
 export function register(db: DatabaseSync, content: Content, player: Player, ref: unknown, active: boolean) {
   const { id, name } = player;
   const pending = db.prepare('SELECT pending FROM chats WHERE id=?').get(id)?.pending;
-  db.prepare('UPDATE chats SET pending=NULL WHERE id=?').run(id);
-  if (loadPlayer(db, id)) {
-    db.prepare('UPDATE players SET name=? WHERE id=?').run(name, id);
-    return;
+  const exists = !!loadPlayer(db, id);
+  if (exists) db.prepare('UPDATE players SET name=? WHERE id=?').run(name, id);
+  else {
+    db.prepare('INSERT INTO players VALUES(?,?,?,?)')
+      .run(id, name, randomBytes(9).toString('base64url'), JSON.stringify(createInitialState(content)));
   }
-  db.prepare('INSERT INTO players VALUES(?,?,?,?)')
-    .run(id, name, randomBytes(9).toString('base64url'), JSON.stringify(createInitialState(content)));
+  // До старта кампании приглашение не начисляется, но и не теряется: его обработает следующий вход.
+  if (!active) return;
+  db.prepare('UPDATE chats SET pending=NULL WHERE id=?').run(id);
+  if (db.prepare('SELECT 1 FROM referrals WHERE guest=?').get(id)) return;
   // Telegram sends ref_<code>, while the bot stores just the 12-character code.
-  const raw = pending || ref;
-  if (!active || typeof raw !== 'string') return;
+  // Уже зарегистрированного игрока засчитывает только приглашение из бота, не параметр клиента.
+  const raw = pending || (exists ? null : ref);
+  if (typeof raw !== 'string') return;
   const code = /^(?:ref_)?([\w-]{12})$/.exec(raw)?.[1];
   if (!code) return;
   const host = db.prepare('SELECT id FROM players WHERE ref=? AND id<>?').get(code, id);

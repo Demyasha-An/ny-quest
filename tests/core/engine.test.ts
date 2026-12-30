@@ -56,7 +56,7 @@ test('начало, выбор, переход и ошибки', () => {
   const one = start('first');
   assert.equal(currentScene(demo, one)?.id, 'one');
   assert.equal(one.questId, 'first');
-  assert.deepEqual(one.quests, { first: { runs: 0, secret: 0 } });
+  assert.deepEqual(one.quests, { first: { runs: 0, secret: 0, paid: [] } });
   error(one, { type: 'choose', choiceId: 'good' }, 'unknown_choice');
 
   const two = choose(one, 'time');
@@ -67,11 +67,26 @@ test('начало, выбор, переход и ошибки', () => {
 
   const kind = choose(one, 'kind');
   assert.ok(kind.result.secretAdvanced);
-  assert.deepEqual(kind.state.quests.first, { runs: 0, secret: 1 });
-  // Новый забег сбрасывает показатели и цепочку, но не число завершённых забегов.
+  assert.deepEqual(kind.state.quests.first, { runs: 0, secret: 1, paid: ['kind'] });
+  // Новый забег сбрасывает показатели и цепочку, но не число завершённых забегов и не оплаченные выборы.
   assert.deepEqual(start('first', kind.state), {
-    ...one, sparks: 12, earned: 12, quests: { first: { runs: 0, secret: 0 } },
+    ...one, sparks: 12, earned: 12, quests: { first: { runs: 0, secret: 0, paid: ['kind'] } },
   });
+});
+
+test('рестарт квеста до концовки не оплачивает выборы повторно', () => {
+  const first = choose(start('first'), 'kind');
+  assert.equal(first.result.sparksGained, 12);
+  const again = choose(start('first', first.state), 'kind');
+  assert.equal(again.result.sparksGained, 0);
+  assert.equal(again.state.sparks, first.state.sparks);
+  assert.equal(again.state.earned, first.state.earned);
+  // Другой выбор того же квеста ещё не оплачен.
+  const other = choose(start('first', again.state), 'warm');
+  assert.equal(other.result.sparksGained, 10);
+  const repeat = choose(start('first', other.state), 'warm');
+  assert.equal(repeat.result.sparksGained, 0);
+  assert.deepEqual(repeat.state.quests.first, { runs: 0, secret: 0, paid: ['kind', 'warm'] });
 });
 
 test('золотой маршрут: секретная концовка и открытие следующего квеста', () => {
@@ -79,7 +94,7 @@ test('золотой маршрут: секретная концовка и от
   assert.deepEqual(state, {
     contentVersion: 2, questId: 'first', sceneId: null, stats: { warmth: 0, time: 0, wit: 2 },
     sparks: 147, earned: 147, endings: ['first_secret'], achievements: ['first-ending'],
-    quests: { first: { runs: 1, secret: 1 } }, runs: 1,
+    quests: { first: { runs: 1, secret: 1, paid: ['kind', 'secret'] } }, runs: 1,
     lastEndingId: 'first_secret', daily: { lastDate: null, streak: 0, days: 0 }, referrals: 0,
   });
   assert.equal(result.ending?.id, 'first_secret');
@@ -107,7 +122,7 @@ test('повтор: выборы без искр, повторная концо�
   assert.equal(second.result.unlockedQuest, null);
   assert.equal(second.state.runs, 2);
   assert.deepEqual(second.state.endings, ['first_secret']);
-  assert.deepEqual(second.state.quests.first, { runs: 2, secret: 1 });
+  assert.deepEqual(second.state.quests.first, { runs: 2, secret: 1, paid: ['kind', 'secret'] });
   assert.deepEqual(second.state.achievements, ['first-ending', 'rich']);
   assert.deepEqual(second.state.daily, gift.state.daily);
   assert.equal(second.state.sparks, 30 + 20 + 147 + 60);
@@ -133,7 +148,7 @@ test('все концовки квеста и бонус за полное пр�
   );
   const second = play(state, 'second', ['go']);
   assert.equal(second.result.ending?.id, 'second_end');
-  assert.deepEqual(second.state.quests.second, { runs: 1, secret: 0 });
+  assert.deepEqual(second.state.quests.second, { runs: 1, secret: 0, paid: ['go'] });
   assert.deepEqual(questStatuses(demo, initial).map(s => s.unlocked), [true, false]);
 });
 
@@ -252,7 +267,7 @@ test('перенос состояния первой версии', () => {
   assert.equal(migrated.contentVersion, content.version);
   assert.equal(migrated.questId, 'tower');
   assert.equal(migrated.sceneId, 'home');
-  assert.deepEqual(migrated.quests, { tower: { runs: 1, secret: 1 } });
+  assert.deepEqual(migrated.quests, { tower: { runs: 1, secret: 1, paid: [] } });
   assert.deepEqual(migrated.endings, ['warm']);
   assert.ok(applyEvent(content, migrated, { type: 'choose', choiceId: 'skates' }).ok);
 
@@ -262,6 +277,11 @@ test('перенос состояния первой версии', () => {
   assert.equal(broken.sceneId, null);
   const current = createInitialState(content);
   assert.deepEqual(migrateState(content, current), current);
+  // Оплаченные выборы переносятся, неизвестные id отбрасываются.
+  const withPaid = migrateState(content, {
+    ...current, quests: { tower: { runs: 0, secret: 0, paid: ['mittens', 'нет-такого'] } },
+  });
+  assert.deepEqual(withPaid.quests.tower, { runs: 0, secret: 0, paid: ['mittens'] });
 });
 
 test('весь набор квестов валиден, концовки уникальны', () => {

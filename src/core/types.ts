@@ -137,6 +137,8 @@ export interface QuestProgress {
   runs: number;
   /** Прогресс секретной цепочки текущего забега. */
   secret: number;
+  /** id выборов, за которые уже начислены искры: повторный выбор не оплачивается. */
+  paid: string[];
 }
 
 export interface GameState {

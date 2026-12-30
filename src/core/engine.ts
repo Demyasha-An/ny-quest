@@ -134,7 +134,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       next.questId = quest.id;
       next.sceneId = quest.start;
       next.stats = { warmth: 0, time: 0, wit: 0 };
-      next.quests[quest.id] = { runs: state.quests[quest.id]?.runs ?? 0, secret: 0 };
+      next.quests[quest.id] = { runs: state.quests[quest.id]?.runs ?? 0, secret: 0, paid: state.quests[quest.id]?.paid ?? [] };
       break;
     }
     case 'choose': {
@@ -143,7 +143,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       if (!quest || !scene) return { ok: false, error: 'not_in_scene' };
       const choice = scene.choices.find(item => item.id === event.choiceId);
       if (!choice) return { ok: false, error: 'unknown_choice' };
-      const progress = state.quests[quest.id] ?? { runs: 0, secret: 0 };
+      const progress = state.quests[quest.id] ?? { runs: 0, secret: 0, paid: [] };
       if (!unlocked(choice, state.stats, progress.secret)) return { ok: false, error: 'choice_locked' };
 
       next.stats = {
@@ -151,8 +151,10 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
         time: state.stats.time + (choice.effects.time ?? 0),
         wit: state.stats.wit + (choice.effects.wit ?? 0),
       };
-      // Искры за выборы начисляются только на первом прохождении квеста.
-      result.sparksGained = progress.runs === 0 ? choice.sparks : 0;
+      // Искры за выбор платятся один раз за квест: рестарт забега не даёт заработать снова.
+      const fresh = progress.runs === 0 && !progress.paid.includes(choice.id);
+      result.sparksGained = fresh ? choice.sparks : 0;
+      const paid = fresh ? [...progress.paid, choice.id] : progress.paid;
       let secret = progress.secret;
       if (choice.secretStep !== undefined && choice.secretStep > secret) {
         secret = choice.secretStep;
@@ -162,14 +164,14 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       const ending = quest.endings.find(item => item.id === choice.next);
       if (!ending) {
         next.sceneId = choice.next;
-        next.quests[quest.id] = { runs: progress.runs, secret };
+        next.quests[quest.id] = { runs: progress.runs, secret, paid };
         break;
       }
 
       next.sceneId = null;
       next.lastEndingId = ending.id;
       next.runs = state.runs + 1;
-      next.quests[quest.id] = { runs: progress.runs + 1, secret };
+      next.quests[quest.id] = { runs: progress.runs + 1, secret, paid };
       result.ending = ending;
       result.finished = true;
       if (state.endings.includes(ending.id)) {
