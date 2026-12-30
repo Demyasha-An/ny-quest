@@ -11,31 +11,40 @@ export function mountClicker(body: HTMLElement, data: Bootstrap, tap: () => Prom
   card.className = 'card clicker';
   card.innerHTML = `<div class="row"><h2>Волшебный шар</h2><b class="reward">+${days(reward)}${test ? ' · тест' : ''}</b></div>
     <button class="sphere" aria-label="Нажать на ёлочный шар"><i class="string" aria-hidden="true"></i>${logo}</button>
-    <div class="row"><span></span><b></b></div><progress max="${goal}" aria-label="Прогресс до цели"></progress>
+    <div class="row count"><span></span><b></b></div><progress max="${goal}" aria-label="Прогресс до цели"></progress>
     <p class="note"></p>
-    <p class="streak"><b></b><span></span></p>`;
+    <div class="streak"><b class="streak-title"></b>
+      <ol class="streak-line" aria-label="Ускорение по дням">
+        <li><i></i>День 1<em>Старт</em></li><li><i></i>День 2<em>+10%</em></li><li><i></i>День 3+<em>+20%</em></li>
+      </ol><p class="streak-note"></p></div>`;
   body.append(card);
   const sphere = card.querySelector('button')!;
   const note = card.querySelector('.note')!;
-  const series = card.querySelector('.streak')!;
+  const series = card.querySelector<HTMLElement>('.streak')!;
+  const line = card.querySelector<HTMLElement>('.streak-line')!;
   function update() {
     const { count, doneDate } = data.state.tapper;
     const done = doneDate === data.config.today;
     const total = count === goal && !done ? 0 : count;
     sphere.disabled = done || !data.config.campaignActive;
-    card.querySelector('.row:last-of-type span')!.textContent = done ? 'Готово' : 'Нажимай на шар';
-    card.querySelector('.row:last-of-type b')!.textContent = `${total} / ${goal}`;
+    card.querySelector('.count span')!.textContent = done ? 'Готово' : 'Нажимай на шар';
+    card.querySelector('.count b')!.textContent = `${total} / ${goal}`;
     card.querySelector('progress')!.value = total;
     note.textContent = !data.config.campaignActive ? 'Нажатия сейчас недоступны.'
       : test ? 'Тренировка: дни не начисляются, прогресс в турнир не переносится.'
       : done ? 'Цель на сегодня выполнена. Статус награды — в профиле.'
       : `Заполни шкалу до ${goal} — +${days(reward)} к подписке раз в сутки.`;
     const now = streak(data.state, data.config.today);
-    series.classList.toggle('on', now.boost > 0);
-    series.querySelector('b')!.textContent = now.days ? `Серия ${days(now.days)}${now.boost ? ` · +${now.boost}%` : ''}` : 'Серия прервана';
-    series.querySelector('span')!.textContent = `${now.boost === 20 ? 'Каждый 5-й тап считается за два.'
-      : now.boost === 10 ? 'Каждый 10-й тап считается за два.'
-      : 'Со 2-го дня +10%, с 3-го +20%.'} Пропуск сбросит серию, не прогресс.`;
+    const reached = Math.min(now.days, 3);
+    line.style.setProperty('--fill', String(reached > 1 ? (reached - 1) / 2 : 0));
+    series.querySelector('.streak-title')!.textContent = now.days ? `Серия: ${days(now.days)}` : 'Серия прервана';
+    line.querySelectorAll('li').forEach((point, index) => {
+      point.classList.toggle('on', index < reached);
+      point.classList.toggle('now', now.counted && index === reached - 1);
+    });
+    series.querySelector('.streak-note')!.textContent = now.boost
+      ? `Каждое ${now.boost === 20 ? '5-е' : '10-е'} нажатие считается за два.`
+      : 'Пропуск сбросит серию, но не прогресс.';
   }
   update();
   let last = -Infinity;

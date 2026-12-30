@@ -2,6 +2,7 @@ import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
 import { glyph, winter } from './center-art.ts';
 import { mountClicker } from './clicker.ts';
+import { demoRating } from './demo-rating.ts';
 import { giftBox } from './gift-box.ts';
 import { parcel, play } from './gift-game.ts';
 import { logo } from './logo.ts';
@@ -114,7 +115,7 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     window.clearInterval(clock);
     root.innerHTML = `<div class="layout"><header><div class="brand">${logo}d3mvpn</div>
       <div class="countdown" role="timer" aria-live="off" aria-label="Время до розыгрыша призов"><span>До розыгрыша</span><b></b></div>
-      <button class="balance" aria-label="Очки рейтинга, открыть рейтинг">${glyph('rating')}<span>Очки</span><b>${ratingPoints(data.state)}</b></button>
+      <button class="balance" aria-label="Очки рейтинга, открыть рейтинг">${glyph('rating')}<b>${ratingPoints(data.state)}</b></button>
       </header><main></main><nav aria-label="Разделы"></nav></div>`;
     root.querySelector<HTMLElement>('.balance')!.onclick = () => show('rating');
     const left = root.querySelector<HTMLElement>('.countdown b')!;
@@ -162,7 +163,7 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
       <h2>${t.game}</h2><p>${t.hint}</p>
       <div class="stats"><div>Попыток сегодня<b>${remaining()} из ${data.content.game.attemptsPerDay}</b></div>
       <div>Очки рейтинга<b data-rating>${ratingPoints(data.state)}</b></div></div>
-      <p class="bonus">${bonus ? `Бонус дня: +${bonus} за первую попытку с попаданием`
+      <p class="bonus">${bonus ? `Бонус дня: +${bonus} за первую завершённую попытку с попаданием`
         : data.state.game.bonusDate === today ? 'Бонус дня получен' : 'Бонус дня: со 2-го дня серии'}</p>`;
     playAction(game, t.play);
     body.append(game);
@@ -193,20 +194,27 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     } catch (e) { busy = false; failure(e, load); }
   }
 
-  async function rating(body: HTMLElement) {
+  async function rating(body: HTMLElement, preview = __DEV__ && adapter.kind === 'dev') {
     await queue;
-    const { top, me } = await adapter.leaderboard();
+    const { top, me } = __DEV__ && preview ? demoRating() : await adapter.leaderboard();
     if (!body.isConnected) return;
-    if (me) displayScore(me.catches);
+    if (!preview) displayScore(me?.catches ?? ratingPoints(data.state));
     body.innerHTML = `<h1>Рейтинг</h1><section class="card">
-      <div class="row"><h2>Моё место</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
+      <div class="row"><h2>${__DEV__ && preview ? 'Место в демо' : 'Моё место'}</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
       <p>${me ? `Очков: ${me.catches}` : data.player.superuser || data.player.id.startsWith('dev:')
         ? 'Тестовый аккаунт не участвует в рейтинге.' : 'Заверши попытку, чтобы попасть в рейтинг.'}</p>
       <p class="rule">Складываем очки всех завершённых попыток, бонусы серии и очки за друзей. При равенстве выше тот, кто набрал сумму раньше.</p></section>
-      <section class="card"><h2>Топ-20</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
+      <section class="card"><h2>${__DEV__ && preview ? 'Топ-20 · Демо' : 'Топ-20'}</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
       <tbody>${top.slice(0,20).map(p => `<tr class="${me?.place === p.place ? 'mine' : ''}"><td>${p.place}</td>
       <td>${escape(p.name)}</td><td>${p.catches}</td></tr>`).join('')}</tbody></table>` : '<p>Здесь появятся первые результаты.</p>'}</section>`;
-    playAction(body.querySelector('section')!, remaining() === data.content.game.attemptsPerDay ? t.play : t.replay);
+    const panel = body.querySelector('section')!;
+    if (__DEV__ && adapter.kind === 'dev') {
+      if (preview) panel.insertAdjacentHTML('beforeend', '<p class="rule">Пример с вымышленными игроками. Очки в шапке — твои настоящие.</p>');
+      panel.append(button(preview ? 'Показать реальный рейтинг' : 'Посмотреть демо', () => {
+        void rating(body, !preview).catch(error => failure(error, load));
+      }, 'secondary'));
+    }
+    if (!preview) playAction(panel, remaining() === data.content.game.attemptsPerDay ? t.play : t.replay);
   }
 
   async function prizes(body: HTMLElement) {
@@ -219,8 +227,10 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
         <div class="prize"><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>
         <div class="gift" aria-hidden="true">${giftBox(p.places[0])}</div></div>`).join('');
     const rest = list.filter(p => p.places[0] > 3 || p.places[1] !== p.places[0]);
-    body.innerHTML = `<h1>Призы</h1><section class="card">
-      <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2><p>${date(drawAt)}</p></section>
+    const at = new Date(drawAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+    body.innerHTML = `<h1>Призы</h1><section class="card draw">
+      <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2>
+      <p class="when"><time datetime="${escape(drawAt)}">${date(drawAt).replace(' г.', '')}</time><span>${at} МСК</span></p></section>
       ${podium ? `<section class="card podium-card"><h2>Главные призы</h2><div class="podium">${podium}</div></section>` : ''}
       <section class="card"><h2>Остальные места</h2><table><thead><tr><th>Место</th><th>Приз</th></tr></thead>
       <tbody>${rest.map(({ places: [a,b], title }) => `<tr class="${mine && mine.place >= a && mine.place <= b ? 'mine' : ''}">
