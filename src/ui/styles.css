@@ -69,20 +69,30 @@ header .brand { min-width: 0 }
 header .balance { justify-self: end }
 .countdown { display: grid; justify-items: center; text-align: center; line-height: 1.15; font-size: 11px; color: var(--muted) }
 .countdown b { font-size: 14px; color: white; font-variant-numeric: tabular-nums }
-.podium { display: grid; grid-template-columns: 1fr 1.1fr 1fr; gap: 8px; align-items: end }
-.podium .step {
-  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
-  min-width: 0; min-height: 104px; padding: 12px 8px 14px; border-radius: 16px 16px 10px 10px;
-  background: #ffffff0f; border: 1px solid var(--line);
-}
-.podium .place-1 { min-height: 190px; padding-top: 26px; background: linear-gradient(#ffdb8626, #ffffff0a); border-color: #ffdb8655 }
-.podium .place-2 { min-height: 152px; background: linear-gradient(#d0daff1f, #ffffff0a) }
-.podium .place-3 { min-height: 100px; padding: 10px 6px; background: linear-gradient(#ffac871f, #ffffff0a) }
-.podium .place-3 .medal { font-size: 26px }
-.podium .medal { font-size: 30px; line-height: 1 }
+.podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 6px; align-items: end; padding-top: 10px }
+.podium .step { display: flex; flex-direction: column; gap: 8px; min-width: 0; text-align: center }
+.podium .prize { display: flex; flex-direction: column; align-items: center; gap: 2px }
+.podium .medal { font-size: 28px; line-height: 1 }
 .podium b { font-size: 14px }
 .podium p { font-size: 13px; font-weight: 700; color: white }
-.podium .mine p { color: inherit }
+/* Ступень пьедестала: колонна с верхней гранью и номером места на лицевой стороне. */
+.podium .stand {
+  position: relative; display: grid; place-items: center; border-radius: 0 0 6px 6px;
+  background: linear-gradient(#3a2a66, #1d1436); border: 1px solid var(--line); border-top: none;
+  font-size: 30px; font-weight: 800; color: #ffffff59;
+}
+.podium .stand::before {
+  content: ""; position: absolute; left: -1px; right: -1px; top: -10px; height: 10px;
+  border-radius: 6px 6px 0 0; border: 1px solid var(--line); border-bottom: none;
+  background: linear-gradient(#ffffff33, #ffffff14);
+}
+.podium .place-1 .stand { height: 108px; background: linear-gradient(#f6d27a4d, #7a5a1e26); color: #ffdb86 }
+.podium .place-1 .stand::before { background: linear-gradient(#ffe9ad80, #f6d27a40); border-color: #ffdb8666 }
+.podium .place-2 .stand { height: 76px; background: linear-gradient(#d0daff40, #4a558026); color: #d0daff }
+.podium .place-2 .stand::before { background: linear-gradient(#eef2ff70, #d0daff33) }
+.podium .place-3 .stand { height: 52px; background: linear-gradient(#ffac8740, #6b3a2426); color: #ffac87 }
+.podium .place-3 .stand::before { background: linear-gradient(#ffd9c470, #ffac8733) }
+.podium .mine .stand { border-color: var(--accent) }
 .copy { display: flex; gap: 6px }
 .copy input { flex: 1; background: #0a08127a; border: 1px solid var(--line); border-radius: 12px; padding: 10px }
 .copy button { flex-shrink: 0; font-size: 13px }

@@ -202,7 +202,8 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     const podium = [2, 1, 3].map(place => list.find(p => p.places[0] === place && p.places[1] === place))
       .filter(p => p !== undefined)
       .map(p => `<div class="step place-${p.places[0]}${mine?.place === p.places[0] ? ' mine' : ''}">
-        <span class="medal" aria-hidden="true">${p.icon}</span><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>`).join('');
+        <div class="prize"><span class="medal" aria-hidden="true">${p.icon}</span><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>
+        <div class="stand" aria-hidden="true">${p.places[0]}</div></div>`).join('');
     const rest = list.filter(p => p.places[0] > 3 || p.places[1] !== p.places[0]);
     body.innerHTML = `<h1>Призы</h1><section class="card">
       <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2><p>${date(drawAt)}</p></section>
