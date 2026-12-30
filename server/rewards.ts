@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { RewardState } from '../src/adapter/types.ts';
+import type { Stock } from '../src/adapter/types.ts';
 import type { Content, GameState } from '../src/core/types.ts';
 import { affordable, holds, purchase } from '../src/core/index.ts';
 
@@ -9,6 +10,18 @@ export function isReward(content: Content, value: unknown): value is string {
 
 type Table = 'gifts' | 'test_claims';
 
+export function stock(db: DatabaseSync, content: Content, test: boolean): Record<string, Stock> {
+  const result: Record<string, Stock> = {};
+  for (const { id, limit } of content.rewards) {
+    const issued = db.prepare(`SELECT count(*) n FROM ${test ? 'test_claims' : 'gifts'} WHERE kind=?`).get(id)!;
+    const remaining = Math.max(0, limit - Number(issued.n));
+    const left = test ? remaining : Number(db.prepare(`SELECT count(*) n FROM codes c WHERE kind=?
+      AND NOT EXISTS(SELECT 1 FROM gifts g WHERE g.code=c.code)`).get(id)!.n);
+    result[id] = { limit, left: Math.min(remaining, left), test };
+  }
+  return result;
+}
+
 function statuses(db: DatabaseSync, content: Content, id: string, state: GameState, table: Table, pool: boolean) {
   const can = new Set(affordable(content, state));
   const claimed = new Set(db.prepare(`SELECT kind FROM ${table} WHERE player=?`).all(id).map(row => String(row.kind)));
@@ -16,9 +29,12 @@ function statuses(db: DatabaseSync, content: Content, id: string, state: GameSta
     ? db.prepare(`SELECT kind, count(*) total FROM codes c WHERE NOT EXISTS(SELECT 1 FROM gifts g WHERE g.code=c.code) GROUP BY kind`).all()
     : [];
   const available = new Set(left.map(row => String(row.kind)));
+  const limited = stock(db, content, !pool);
   return Object.fromEntries(content.rewards.map(reward => {
+    if (pool && reward.benefit?.type === 'points') return [reward.id, 'locked'];
     if (claimed.has(reward.id)) return [reward.id, 'claimed'];
     if (!can.has(reward.id)) return [reward.id, 'locked'];
+    if (limited[reward.id]?.left === 0) return [reward.id, 'empty'];
     if (pool && !available.has(reward.id)) return [reward.id, 'empty'];
     return [reward.id, 'available'];
   })) as Record<string, RewardState>;
@@ -38,6 +54,7 @@ export function testRewards(db: DatabaseSync, content: Content, id: string, stat
 export function claim(db: DatabaseSync, content: Content, id: string, state: GameState, rewardId: string) {
   const reward = content.rewards.find(item => item.id === rewardId);
   if (!reward) return { error: 'unknown_reward' };
+  if (reward.benefit?.type === 'points') return { error: 'reward_locked' };
   if (reward.when && !holds(content, state, reward.when)) return { error: 'reward_locked' };
   const status = rewards(db, content, id, state)[rewardId];
   if (status === 'claimed') return { error: 'already_claimed' };
@@ -56,11 +73,12 @@ export function testClaim(db: DatabaseSync, content: Content, id: string, state:
   if (!reward) return { error: 'unknown_reward' };
   if (reward.when && !holds(content, state, reward.when)) return { error: 'reward_locked' };
   const status = testRewards(db, content, id, state)[rewardId];
+  if (status === 'empty') return { error: 'pool_empty' };
   if (status === 'claimed') return { error: 'already_claimed' };
   if (status === 'locked') return { error: 'not_enough_sparks' };
   const bought = purchase(content, state, rewardId);
   if (!bought.ok) return { error: bought.error };
-  const code = `TEST-${rewardId.toUpperCase()}`;
+  const code = reward.benefit?.type === 'points' ? '' : `TEST-${rewardId.toUpperCase()}`;
   db.prepare('INSERT INTO test_claims(player,kind,code) VALUES(?,?,?)').run(id, rewardId, code);
   return { code, state: bought.state };
 }

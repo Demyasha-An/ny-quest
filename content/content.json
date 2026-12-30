@@ -1,17 +1,15 @@
 {
-  "version": 4,
-  "title": "Спаси Новый год",
-  "quests": [
-    "tower", "express", "gift", "feast", "snowman", "mail", "museum", "rink", "santa", "broadcast",
-    "ghost", "trip", "fireworks", "garden", "dedmoroz", "clockwork", "mall", "ship", "orchestra", "circus"
-  ],
+  "version": 7,
+  "title": "Игровой центр d3mvpn",
+  "arcadeOnly": true,
+  "quests": [],
   "daily": [
     { "day": 1, "sparks": 20 },
-    { "day": 2, "sparks": 25, "hint": "На базаре у ёлочника мёрзнут руки. Пригодится запасная пара варежек." },
+    { "day": 2, "sparks": 25, "hint": "Каждые 100 нажатий на сферу дают 3 искры. Не обязательно делать всё за один день." },
     { "day": 3, "sparks": 30 },
-    { "day": 4, "sparks": 30, "hint": "После базара загляни на кухню. Дворник за окном давно мечтает о горячем чае." },
+    { "day": 4, "sparks": 30, "hint": "Поймай 10 огоньков за один раунд «Северного сияния», чтобы получить 30 искр." },
     { "day": 5, "sparks": 40 },
-    { "day": 6, "sparks": 40, "hint": "В башне взгляни на нос часовщика. Как ему поправить очки, если обе руки заняты?" },
+    { "day": 6, "sparks": 40, "hint": "Три победы подряд в битвах открывают приз в магазине." },
     { "day": 7, "sparks": 50 },
     { "day": 8, "sparks": 50 }
   ],
@@ -25,28 +23,18 @@
     "invited": 50
   },
   "rewards": [
-    { "id": "day", "title": "День в подарок", "description": "Сутки VPN сверх тарифа. Хватит, чтобы досмотреть праздничный фильм.", "price": 120, "icon": "📅" },
-    { "id": "traffic", "title": "+10 ГБ трафика", "description": "Десять гигабайт сверху на текущий период. Пригодятся в дороге и на даче.", "price": 250, "icon": "📶" },
-    { "id": "basic", "title": "Скидка 20%", "description": "Промокод на скидку 20% при продлении подписки. Действует до 15 января.", "price": 400, "icon": "🎟️" },
-    { "id": "devices", "title": "+1 устройство", "description": "Ещё одно устройство в подписке: телефон, планшет или ноутбук.", "price": 600, "icon": "📱" },
-    { "id": "week", "title": "Неделя в подарок", "description": "Семь дней VPN сверх тарифа. Отличный повод подключить близких.", "price": 1000, "icon": "🗓️" },
-    { "id": "secret", "title": "Скидка 30%", "description": "Редкий промокод на скидку 30% при продлении подписки. Действует до 31 января.", "price": 2500, "icon": "💎" },
-    { "id": "month", "title": "Месяц в подарок", "description": "Целый месяц VPN сверх тарифа. Подарок, который точно пригодится.", "price": 3500, "icon": "🌟" },
-    { "id": "quarter", "title": "Три месяца", "description": "Квартал VPN в подарок. Самый щедрый приз за полное прохождение.", "price": 6000, "icon": "👑" },
-    { "id": "duel", "title": "Приз дуэлянта", "description": "Промокод на скидку 25% при продлении подписки. Действует до 31 января.", "price": 0, "icon": "🎖️", "when": { "type": "winStreak", "count": 3 }, "unlock": "Одержи три победы подряд в праздничных битвах." },
-    { "id": "cup", "title": "Кубок Нового года", "description": "Промокод на 90 дней VPN в подарок.", "price": 0, "icon": "🏆", "when": { "type": "cupWin" }, "unlock": "Победи всех героев и выиграй кубок." }
+    { "id": "click-three", "limit": 50, "benefit": {"type":"days","value":3}, "title": "Кликер · +3 дня", "description": "Продли действующую подписку на 3 дня без списания искр. Приз закрепляется за тобой только после нажатия «Забрать».", "price": 0, "icon": "⚡", "when": {"type":"clicker"}, "unlock": "Нажми на сферу 1 000 раз на главной. Прогресс сохраняется." },
+    { "id": "day", "limit": 200, "benefit": {"type":"days","value":1}, "title": "+1 день", "description": "Продли действующую подписку на сутки.", "price": 150, "icon": "📅" },
+    { "id": "three-days", "limit": 100, "benefit": {"type":"days","value":3}, "title": "+3 дня", "description": "Три дополнительных дня к действующей подписке.", "price": 400, "icon": "📆" },
+    { "id": "week", "limit": 50, "benefit": {"type":"days","value":7}, "title": "+7 дней", "description": "Продли действующую подписку на неделю.", "price": 800, "icon": "🗓️" },
+    { "id": "month", "limit": 10, "benefit": {"type":"days","value":30}, "title": "+30 дней", "description": "Добавь 30 дней к действующей подписке.", "price": 3000, "icon": "🌟" },
+    { "id": "devices", "limit": 50, "benefit": {"type":"devices","value":1}, "title": "+1 устройство", "description": "Подключи ещё один телефон, планшет или ноутбук к действующей подписке.", "price": 600, "icon": "📱" },
+    { "id": "points-10", "limit": 1000, "benefit": {"type":"points","value":10}, "title": "+10 баллов", "description": "Тестовый обмен. Баланс в кабинете не изменится.", "price": 200, "icon": "💎" },
+    { "id": "points-50", "limit": 1000, "benefit": {"type":"points","value":50}, "title": "+50 баллов", "description": "Тестовый обмен. Баланс в кабинете не изменится.", "price": 900, "icon": "💎" },
+    { "id": "duel-days", "limit": 30, "benefit": {"type":"days","value":3}, "title": "Приз дуэлянта · +3 дня", "description": "Три дня к действующей подписке без списания искр.", "price": 0, "icon": "🎖️", "when": { "type": "winStreak", "count": 3 }, "unlock": "Одержи три победы подряд в праздничных битвах." },
+    { "id": "cup", "limit": 1, "benefit": {"type":"days","value":90}, "title": "Кубок Нового года · +90 дней", "description": "Единственный приз на всю кампанию: 90 дней к действующей подписке.", "price": 0, "icon": "🏆", "when": { "type": "cupWin" }, "unlock": "Победи всех героев и выиграй кубок." }
   ],
   "achievements": [
-    { "id": "first-ending", "title": "Первый шаг", "description": "Найди первую концовку любого квеста.", "icon": "🎄", "sparks": 20, "when": { "type": "endings", "count": 1 } },
-    { "id": "ten-endings", "title": "Следопыт", "description": "Найди 10 концовок.", "icon": "🧭", "sparks": 50, "when": { "type": "endings", "count": 10 } },
-    { "id": "half-endings", "title": "Знаток города", "description": "Найди 50 концовок.", "icon": "📖", "sparks": 200, "when": { "type": "endings", "count": 50 } },
-    { "id": "all-endings", "title": "Абсолют", "description": "Найди все концовки всех квестов.", "icon": "🏆", "sparks": 1000, "when": { "type": "allEndings" } },
-    { "id": "first-secret", "title": "Тайна раскрыта", "description": "Найди первую секретную концовку.", "icon": "🗝️", "sparks": 40, "when": { "type": "secretEndings", "count": 1 } },
-    { "id": "five-secrets", "title": "Шифровальщик", "description": "Найди 5 секретных концовок.", "icon": "🔐", "sparks": 120, "when": { "type": "secretEndings", "count": 5 } },
-    { "id": "all-secrets", "title": "Хранитель тайн", "description": "Найди все секретные концовки.", "icon": "🌌", "sparks": 500, "when": { "type": "allSecrets" } },
-    { "id": "first-quest", "title": "Квест пройден", "description": "Найди все концовки одного квеста.", "icon": "⭐", "sparks": 60, "when": { "type": "quests", "count": 1 } },
-    { "id": "five-quests", "title": "Пять квестов", "description": "Полностью пройди 5 квестов.", "icon": "🎖️", "sparks": 200, "when": { "type": "quests", "count": 5 } },
-    { "id": "all-quests", "title": "Спаситель Нового года", "description": "Полностью пройди все квесты.", "icon": "👑", "sparks": 800, "when": { "type": "allQuests" } },
     { "id": "streak-3", "title": "Три дня подряд", "description": "Заходи в игру три дня подряд.", "icon": "🔥", "sparks": 40, "when": { "type": "streak", "days": 3 } },
     { "id": "streak-7", "title": "Неделя вместе", "description": "Заходи в игру семь дней подряд.", "icon": "🕯️", "sparks": 150, "when": { "type": "streak", "days": 7 } },
     { "id": "all-gifts", "title": "Все подарки", "description": "Получи подарки всех дней кампании.", "icon": "🎁", "sparks": 100, "when": { "type": "gifts", "days": 8 } },

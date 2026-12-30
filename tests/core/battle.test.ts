@@ -41,7 +41,7 @@ function rounds(state: GameState, moves: readonly Move[]) {
 const beatFirst = (state: GameState, date = DATE, mode: 'duel' | 'cup' = 'duel') =>
   rounds(duel(state, 'first-hero', date, mode).state, ['time', 'wit', 'warmth']);
 
-/** Победа над вторым героем: он ходит временем, приём не успевает зарядиться. */
+/** Второй герой всегда ходит временем. */
 const beatSecond = (state: GameState, date = DATE, mode: 'duel' | 'cup' = 'duel') =>
   rounds(duel(state, 'second-hero', date, mode).state, ['wit', 'wit', 'wit']);
 
@@ -56,34 +56,26 @@ test('таблица ходов: тепло — смекалку, смекалк
   assert.equal(judge('wit', 'warmth'), 'lose');
   assert.equal(judge('time', 'wit'), 'lose');
   assert.equal(judge('warmth', 'time'), 'lose');
-  for (const move of ['warmth', 'time', 'wit', 'signature'] as const) assert.equal(judge(move, move), 'tie');
-  assert.equal(judge('signature', 'warmth'), 'win');
-  assert.equal(judge('signature', 'signature'), 'tie');
-  assert.equal(judge('warmth', 'signature'), 'lose');
+  for (const move of ['warmth', 'time', 'wit'] as const) assert.equal(judge(move, move), 'tie');
 });
 
-test('почерк героя: ходы по кругу, приём только при заряде', () => {
+test('почерк героя: только базовые ходы по кругу, без signature, иначе style', () => {
   const first = demo.battles.heroes[0]!;
-  const second = demo.battles.heroes[1]!;
-  const at = (round: number, theirsCharge: number): DuelState => ({
-    mode: 'duel', heroId: first.id, stage: 0, round, hearts: 3, theirs: 3, charge: 0, theirsCharge, log: [], entry: 100,
-  });
-  assert.equal(foeMove(first, at(0, 0)), 'warmth');
-  assert.equal(foeMove(first, at(1, 1)), 'time');
-  assert.equal(foeMove(first, at(3, 2)), 'warmth');
-  // Второй герой просит приём на втором раунду, но без заряда идёт основным ходом.
-  assert.equal(foeMove(second, at(1, 1)), 'time');
-  assert.equal(foeMove(second, at(1, 2)), 'signature');
+  const start = duel(base(), first.id).state.battle.duel!;
+  const at = (round: number): DuelState => ({ ...start, round });
+  assert.deepEqual([0, 1, 2, 3].map(i => foeMove(first, at(i))), ['warmth', 'time', 'wit', 'warmth']);
+  assert.equal(foeMove(demo.battles.heroes[2]!, at(2)), 'wit');
+  assert.deepEqual(availableMoves(at(2)), ['warmth', 'time', 'wit']);
 });
 
-test('начало поединка: вход списан, заработок не тронут, ошибки', () => {
-  const started = duel(base(), 'first-hero');
-  assert.equal(started.state.sparks, 1000 - rules.entry);
+test('начало поединка без искр, заработок не тронут, ошибки', () => {
+  const started = duel(base(0), 'first-hero');
+  assert.equal(started.state.sparks, 0);
   assert.equal(started.state.earned, 0);
   assert.equal(started.result.battle, null);
   assert.deepEqual(started.state.battle.duel, {
     mode: 'duel', heroId: 'first-hero', stage: 0, round: 0,
-    hearts: rules.hearts, theirs: rules.hearts, charge: 0, theirsCharge: 0, log: [], entry: rules.entry,
+    wins: 0, losses: 0, log: [], entry: 0,
   });
   assert.equal(started.state.battle.day, DATE);
   assert.equal(started.state.battle.today, 1);
@@ -91,7 +83,6 @@ test('начало поединка: вход списан, заработок �
   fail(started.state, { type: 'duel', heroId: 'second-hero', mode: 'duel', date: DATE }, 'battle_busy');
   fail(base(), { type: 'duel', heroId: 'nope', mode: 'duel', date: DATE }, 'unknown_hero');
   fail(base(), { type: 'duel', heroId: 'first-hero', mode: 'duel', date: '2027-02-30' }, 'bad_date');
-  fail(base(50), { type: 'duel', heroId: 'first-hero', mode: 'duel', date: DATE }, 'not_enough_sparks');
   fail(base(), { type: 'duel', heroId: 'first-hero', mode: 'cup', date: DATE }, 'hero_locked');
   fail(base(), { type: 'round', move: 'warmth' }, 'no_duel');
   // Дата назад не принимается: сутки нельзя продлить.
@@ -99,7 +90,7 @@ test('начало поединка: вход списан, заработок �
   fail(yesterday, { type: 'duel', heroId: 'first-hero', mode: 'duel', date: '2026-12-30' }, 'bad_date');
 });
 
-test('раунды: сердца, заряд, лог и коронный приём', () => {
+test('досрочная победа 2:0, лог и доступные ходы', () => {
   const started = duel(base(), 'first-hero');
   fail(started.state, { type: 'round', move: 'signature' }, 'bad_move');
   assert.deepEqual(availableMoves(started.state.battle.duel!), ['warmth', 'time', 'wit']);
@@ -107,22 +98,26 @@ test('раунды: сердца, заряд, лог и коронный при�
   const first = send(started.state, { type: 'round', move: 'time' });
   assert.deepEqual(first.result.battle, {
     heroId: 'first-hero', mode: 'duel', stage: 0,
-    round: { round: 1, mine: 'time', theirs: 'warmth', outcome: 'win', mineHearts: 3, theirsHearts: 2 },
+    round: { round: 1, mine: 'time', theirs: 'warmth', outcome: 'win', mineWins: 1, theirsWins: 0 },
     finished: false, outcome: null, nextStage: false, cup: false,
   });
-  assert.equal(first.state.battle.duel?.charge, 1);
-  assert.equal(first.state.battle.duel?.theirsCharge, 1);
+  assert.equal(first.state.battle.duel?.wins, 1);
+  assert.equal(first.state.battle.duel?.losses, 0);
   assert.equal(first.state.battle.duel?.log.length, 1);
 
   const second = send(first.state, { type: 'round', move: 'wit' });
-  assert.equal(second.state.battle.duel?.theirs, 1);
-  assert.equal(second.state.battle.duel?.charge, 2);
-  assert.ok(availableMoves(second.state.battle.duel!).includes('signature'));
+  assert.equal(second.result.battle?.round.mineWins, 2);
+  assert.equal(second.result.battle?.round.theirsWins, 0);
+  assert.equal(second.result.battle?.finished, true);
+  assert.equal(second.result.battle?.outcome, 'win');
+  assert.equal(second.state.battle.duel, null);
+});
 
-  // Приём бьёт любой обычный ход и заканчивает поединок.
-  const third = send(second.state, { type: 'round', move: 'signature' });
-  assert.equal(third.result.battle?.round.mine, 'signature');
-  assert.equal(third.result.battle?.finished, true);
+test('победа 2:1 в третьем раунде', () => {
+  const third = rounds(duel(base(), 'first-hero').state, ['time', 'warmth', 'warmth']);
+  assert.equal(third.result.battle?.round.round, 3);
+  assert.equal(third.result.battle?.round.mineWins, 2);
+  assert.equal(third.result.battle?.round.theirsWins, 1);
   assert.equal(third.result.battle?.outcome, 'win');
   assert.equal(third.state.battle.duel, null);
 });
@@ -135,10 +130,9 @@ test('победа: искры, серия, трофей и достижения
   assert.equal(won.state.battle.streak, 1);
   assert.equal(won.state.battle.best, 1);
   assert.deepEqual(won.state.battle.heroes, ['first-hero']);
-  // 60 за победу, 50 за первую победу и 100 за трофей героя.
-  assert.equal(won.result.sparksGained, 60 + 50 + 100);
-  assert.equal(won.state.sparks, 1000 - rules.entry + 210);
-  assert.equal(won.state.earned, 210);
+  assert.equal(won.result.sparksGained, 15 + 50 + 100);
+  assert.equal(won.state.sparks, 1165);
+  assert.equal(won.state.earned, 165);
   assert.deepEqual(won.result.achievements.map(item => item.id), ['duelist', 'hero-first']);
 
   // Повторная победа над тем же героем трофей и достижение не повторяет.
@@ -157,29 +151,35 @@ test('поражение и ничья: серия, возврат входа', 
   assert.equal(lost.state.sparks, 1000 - rules.entry);
   assert.equal(lost.state.battle.duel, null);
 
-  // Пять ничьих подряд: сердца равны, вход возвращён, серия не тронута.
+  assert.equal(lost.result.battle?.round.round, 2);
   const withStreak = { ...lost.state, battle: { ...lost.state.battle, streak: 2 } };
-  const tied = rounds(duel(withStreak, 'first-hero', '2027-01-02').state, ['warmth', 'time', 'wit', 'warmth', 'time']);
+  const tied = rounds(duel(withStreak, 'first-hero', '2027-01-02').state, ['time', 'warmth', 'wit']);
   assert.equal(tied.result.battle?.outcome, 'tie');
-  assert.equal(tied.result.battle?.round.round, rules.maxRounds);
+  assert.equal(tied.result.battle?.round.round, 3);
+  assert.equal(tied.result.battle?.round.mineWins, 1);
+  assert.equal(tied.result.battle?.round.theirsWins, 1);
   assert.equal(tied.state.battle.draws, 1);
   assert.equal(tied.state.battle.streak, 2);
   assert.equal(tied.state.sparks, lost.state.sparks);
 });
 
 test('лимит поединков в сутки и сброс на новую дату', () => {
-  const first = beatFirst(base());
-  const second = beatSecond(first.state);
-  assert.equal(second.state.battle.today, 2);
-  fail(second.state, { type: 'duel', heroId: 'first-hero', mode: 'duel', date: DATE }, 'daily_limit');
-  const next = duel(second.state, 'first-hero', '2027-01-02');
+  let state = base();
+  for (let i = 1; i <= 5; i++) {
+    state = duel(state, 'first-hero').state;
+    assert.equal(state.battle.today, i);
+    state = rounds(state, ['time', 'wit']).state;
+  }
+  fail(state, { type: 'duel', heroId: 'first-hero', mode: 'duel', date: DATE }, 'daily_limit');
+  const next = duel(state, 'first-hero', '2027-01-02');
   assert.equal(next.state.battle.today, 1);
   assert.equal(next.state.battle.day, '2027-01-02');
 });
 
 test('кубок: этапы, победа и поражение', () => {
-  const heroes = beatSecond(beatFirst(base()).state, '2027-01-02').state;
-  assert.deepEqual(heroes.battle.heroes, ['first-hero', 'second-hero']);
+  const two = beatSecond(beatFirst(base()).state).state;
+  const heroes = rounds(duel(two, 'third-hero').state, ['warmth', 'warmth']).state;
+  assert.deepEqual(heroes.battle.heroes, demo.battles.cup);
   fail(heroes, { type: 'duel', heroId: 'second-hero', mode: 'cup', date: '2027-01-03' }, 'hero_locked');
 
   const stage1 = beatFirst(heroes, '2027-01-03', 'cup');
@@ -191,12 +191,17 @@ test('кубок: этапы, победа и поражение', () => {
   assert.equal(stage1.state.battle.duel?.entry, 0);
 
   const stage2 = rounds(stage1.state, ['wit', 'wit', 'wit']);
-  assert.equal(stage2.result.battle?.cup, true);
-  assert.equal(stage2.state.battle.cup, true);
-  assert.equal(stage2.state.battle.duel, null);
+  assert.equal(stage2.result.battle?.nextStage, true);
+  assert.equal(stage2.state.battle.duel?.heroId, 'third-hero');
+  assert.equal(stage2.state.battle.duel?.entry, 0);
+  const stage3 = rounds(stage2.state, ['warmth', 'warmth']);
+  assert.equal(stage3.result.battle?.cup, true);
+  assert.equal(stage3.state.battle.cup, true);
+  assert.equal(stage3.state.battle.duel, null);
+  assert.equal(stage3.state.battle.today, 1);
 
   // Поражение на этапе закрывает попытку, кубок можно начать заново.
-  const lost = loseToFirst(stage2.state, '2027-01-04', 'cup');
+  const lost = loseToFirst(stage3.state, '2027-01-04', 'cup');
   assert.equal(lost.result.battle?.outcome, 'lose');
   assert.equal(lost.state.battle.duel, null);
   assert.equal(lost.state.battle.cup, true);
@@ -216,11 +221,7 @@ test('награда с условием: закрыта до победы и о
 });
 
 test('перенос состояния: прогресс битв и поединок сохраняются, чужое отбрасывается', () => {
-  const duelState = {
-    mode: 'duel', heroId: 'first-hero', stage: 0, round: 1, hearts: 3, theirs: 2, charge: 1, theirsCharge: 1,
-    log: [{ round: 1, mine: 'time', theirs: 'warmth', outcome: 'win', mineHearts: 3, theirsHearts: 2 }],
-    entry: 100,
-  };
+  const duelState = rounds(duel(base(), 'first-hero').state, ['time']).state.battle.duel!;
   const migrated = migrateState(demo, {
     ...createInitialState(demo),
     battle: {
@@ -234,6 +235,9 @@ test('перенос состояния: прогресс битв и поеди
   assert.equal(migrated.battle.today, 1);
   assert.deepEqual(migrated.battle.heroes, ['first-hero']);
   assert.deepEqual(migrated.battle.duel, duelState);
+  assert.equal(rounds(migrated, ['wit']).result.battle?.outcome, 'win');
+  const old = { heroId: 'first-hero', mode: 'duel', round: 1, hearts: 3, theirs: 2 };
+  assert.equal(migrateState(demo, { ...migrated, battle: { ...migrated.battle, duel: old } }).battle.duel, null);
 
   // Поединок с неизвестным героем и мусор в логе не переносятся.
   const broken = migrateState(demo, {

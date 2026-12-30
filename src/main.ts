@@ -8,13 +8,12 @@ import type { Content } from './core/types.ts';
 import { resolveMode } from './mode.ts';
 import { mount } from './ui/index.ts';
 import raw from '../content/content.json' with { type: 'json' };
-import tower from '../content/quests/tower.json' with { type: 'json' };
+import battles from '../content/battles.json' with { type: 'json' };
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Не найден контейнер #app');
 
-// Локальный режим без сервера получает только первый квест; полный набор — через сервер.
-const devContent = { ...raw, quests: [tower] } as unknown as Content;
+const devContent = { ...raw, battles } as unknown as Content;
 
 const params = new URLSearchParams(location.search);
 const start = params.get('start');
@@ -40,7 +39,7 @@ if (__DEV__ && mode === 'dev-local') {
   const box = document.createElement('div');
   box.className = 'ny-gate';
   const title = document.createElement('h1');
-  title.textContent = 'Спаси Новый год';
+  title.textContent = 'Игровой центр d3mvpn';
   const text = document.createElement('p');
   text.textContent = 'Игра открывается в Telegram. Запустите её по кнопке бота.';
   box.append(title, text);

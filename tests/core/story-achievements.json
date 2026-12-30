@@ -1,0 +1,12 @@
+[
+    { "id": "first-ending", "title": "Первый шаг", "description": "Найди первую концовку любого квеста.", "icon": "🎄", "sparks": 20, "when": { "type": "endings", "count": 1 } },
+    { "id": "ten-endings", "title": "Следопыт", "description": "Найди 10 концовок.", "icon": "🧭", "sparks": 50, "when": { "type": "endings", "count": 10 } },
+    { "id": "half-endings", "title": "Знаток города", "description": "Найди 50 концовок.", "icon": "📖", "sparks": 200, "when": { "type": "endings", "count": 50 } },
+    { "id": "all-endings", "title": "Абсолют", "description": "Найди все концовки всех квестов.", "icon": "🏆", "sparks": 1000, "when": { "type": "allEndings" } },
+    { "id": "first-secret", "title": "Тайна раскрыта", "description": "Найди первую секретную концовку.", "icon": "🗝️", "sparks": 40, "when": { "type": "secretEndings", "count": 1 } },
+    { "id": "five-secrets", "title": "Шифровальщик", "description": "Найди 5 секретных концовок.", "icon": "🔐", "sparks": 120, "when": { "type": "secretEndings", "count": 5 } },
+    { "id": "all-secrets", "title": "Хранитель тайн", "description": "Найди все секретные концовки.", "icon": "🌌", "sparks": 500, "when": { "type": "allSecrets" } },
+    { "id": "first-quest", "title": "Квест пройден", "description": "Найди все концовки одного квеста.", "icon": "⭐", "sparks": 60, "when": { "type": "quests", "count": 1 } },
+    { "id": "five-quests", "title": "Пять квестов", "description": "Полностью пройди 5 квестов.", "icon": "🎖️", "sparks": 200, "when": { "type": "quests", "count": 5 } },
+    { "id": "all-quests", "title": "Спаситель Нового года", "description": "Полностью пройди все квесты.", "icon": "👑", "sparks": 800, "when": { "type": "allQuests" } }
+]

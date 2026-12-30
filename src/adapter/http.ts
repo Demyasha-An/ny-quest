@@ -1,7 +1,8 @@
 import type { GameEvent } from '../core/types.ts';
-import type { Bootstrap, ClaimResponse, EventResponse } from './types.ts';
+import type { Bootstrap, ClaimResponse, EventResponse, Subscription } from './types.ts';
 
 export interface ApiClient {
+  subscription(): Promise<Subscription>;
   session(initData: string, ref?: string): Promise<{ token: string; bootstrap: Bootstrap }>;
   /** Локальная проверка без Telegram: сервер должен быть запущен с DEV_MODE=1. */
   sessionDev(devId: string): Promise<{ token: string; bootstrap: Bootstrap }>;
@@ -92,6 +93,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     hasSession() {
       return token !== null;
     },
+    subscription: () => request<Subscription>('GET', '/api/subscription'),
     bootstrap() {
       return request<Bootstrap>('GET', '/api/bootstrap');
     },

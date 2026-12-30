@@ -82,6 +82,7 @@ export interface Sparks {
 }
 
 export interface Content {
+  arcadeOnly?: boolean;
   version: number;
   title: string;
   /** Порядок списка задаёт порядок открытия квестов. */
@@ -96,6 +97,9 @@ export interface Content {
 
 export interface Reward {
   id: string;
+  /** Сколько всего таких наград может быть выдано за кампанию. */
+  limit: number;
+  benefit?: { type: 'days' | 'devices' | 'points'; value: number };
   title: string;
   description: string;
   /** Цена в искрах. */
@@ -109,6 +113,7 @@ export interface Reward {
 }
 
 export type Condition =
+  | { type: 'clicker' }
   | { type: 'endings'; count: number }
   | { type: 'secretEndings'; count: number }
   | { type: 'allEndings' }
@@ -137,10 +142,10 @@ export interface BattleRules {
   win: number;
   /** Цена входа в кубок. */
   cupEntry: number;
-  /** Сердец бодрости у каждой стороны. */
-  hearts: number;
-  /** Предел раундов, после которого побеждает тот, у кого больше сердец. */
-  maxRounds: number;
+  /** Предел раундов в поединке. */
+  rounds: number;
+  /** Побед в раундах для досрочного завершения поединка. */
+  winsNeeded: number;
   /** Поединков в сутки. */
   dailyLimit: number;
 }
@@ -153,7 +158,7 @@ export interface Hero {
   /** Трофей, который забирает победитель. */
   trophy: string;
   trophyIcon: string;
-  /** Основной ход героя: им он ходит, когда почерк требует приём. */
+  /** Основной ход, если в почерке нет базовых ходов. */
   style: BasicMove;
   /** Реплики ходов. */
   moves: Record<BasicMove, string>;
@@ -177,11 +182,11 @@ export interface Battles {
 
 export interface RoundLog {
   round: number;
-  mine: Move;
-  theirs: Move;
+  mine: BasicMove;
+  theirs: BasicMove;
   outcome: 'win' | 'lose' | 'tie';
-  mineHearts: number;
-  theirsHearts: number;
+  mineWins: number;
+  theirsWins: number;
 }
 
 export interface DuelState {
@@ -191,11 +196,8 @@ export interface DuelState {
   stage: number;
   /** Сыграно раундов. */
   round: number;
-  hearts: number;
-  theirs: number;
-  /** Заряд коронного приёма: 0..2, при 2 приём доступен. */
-  charge: number;
-  theirsCharge: number;
+  wins: number;
+  losses: number;
   log: RoundLog[];
   /** Сколько искр уплачено за вход: возвращается при ничьей. */
   entry: number;
@@ -281,16 +283,22 @@ export interface GameState {
   runs: number;
   lastEndingId: string | null;
   daily: DailyState;
+  clicker: { date: string | null; count: number; lastTap: number; unlocked: boolean };
+  auroraDay: string | null;
+  auroraRound: { seed: number; started: number; date: string } | null;
   referrals: number;
   battle: BattleProgress;
 }
 
 export type GameEvent =
+  | { type: 'tap'; date: string; now: number }
   | { type: 'start'; questId: string }
   | { type: 'choose'; choiceId: string }
   | { type: 'claimDaily'; date: string; day: number }
   | { type: 'referral' }
   | { type: 'invited' }
+  | { type: 'auroraStart'; seed: number; now: number; date: string }
+  | { type: 'auroraFinish'; seed: number; now: number; date: string; hits: import('./aurora.ts').AuroraHit[] }
   | { type: 'duel'; heroId: string; mode: 'duel' | 'cup'; date: string }
   | { type: 'round'; move: Move };
 

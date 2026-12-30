@@ -1,5 +1,5 @@
 {
-  "rules": { "entry": 100, "win": 60, "cupEntry": 300, "hearts": 3, "maxRounds": 5, "dailyLimit": 10 },
+  "rules": { "entry": 0, "win": 15, "cupEntry": 0, "rounds": 3, "winsNeeded": 2, "dailyLimit": 5 },
   "heroes": [
     {
       "id": "elochik",

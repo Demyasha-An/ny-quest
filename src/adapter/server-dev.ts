@@ -10,6 +10,7 @@ import type { GameAdapter } from './types.ts';
 export function createServerDevAdapter(api: ApiClient, devId: string): GameAdapter {
   return {
     kind: 'dev',
+    subscription: () => api.subscription(),
     async bootstrap() {
       if (api.hasSession()) {
         try {

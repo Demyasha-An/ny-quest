@@ -2,11 +2,13 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ServerResponse } from 'node:http';
 
-// dist also contains server.js: only publish the three browser assets.
+// dist also contains server.js: only publish explicitly listed browser assets.
 const files = new Map<string, [string, string]>([
   ['/', ['index.html', 'text/html']],
   ['/game.css', ['game.css', 'text/css']],
   ['/game.js', ['game.js', 'text/javascript']],
+  ['/medeo.woff2', ['medeo.woff2', 'font/woff2']],
+  ['/Medeo-OFL.txt', ['Medeo-OFL.txt', 'text/plain']],
 ]);
 
 export async function serveStatic(root: string, path: string, res: ServerResponse) {
@@ -16,7 +18,8 @@ export async function serveStatic(root: string, path: string, res: ServerRespons
       const target = join(await realpath(root), file[0]);
       if (await realpath(target) === target) {
         const data = await readFile(target);
-        res.writeHead(200, { 'Content-Type': `${file[1]}; charset=utf-8` }).end(data);
+        const mime = file[1];
+        res.writeHead(200, { 'Content-Type': mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime }).end(data);
         return;
       }
     } catch { /* Missing build or inaccessible file. */ }

@@ -1,8 +1,16 @@
 import { loadContent } from '../../server/content.ts';
+import { readFileSync } from 'node:fs';
+import storyAchievements from './story-achievements.json' with { type: 'json' };
 import type { BasicMove, Content, Hero, Move } from '../../src/core/index.ts';
 
-/** Настоящий набор квестов из content/. */
-export const content: Content = loadContent();
+/** Архивная конфигурация только для проверки совместимости и миграций. */
+const arcade = loadContent();
+export const content: Content = {
+  ...arcade, arcadeOnly: false,
+  quests: 'tower express gift feast snowman mail museum rink santa broadcast ghost trip fireworks garden dedmoroz clockwork mall ship orchestra circus'
+    .split(' ').map(id => JSON.parse(readFileSync(`content/quests/${id}.json`, 'utf8'))),
+  achievements: [...storyAchievements as Content['achievements'], ...arcade.achievements],
+};
 
 function hero(id: string, name: string, style: BasicMove, pattern: Move[]): Hero {
   return {
@@ -93,10 +101,10 @@ export const demo: Content = {
   daily: [{ day: 1, sparks: 20 }, { day: 2, sparks: 30 }],
   sparks: { newEnding: 25, repeatEnding: 10, questComplete: 100, streakBonus: 5, maxStreakBonusSteps: 2, referral: 30, invited: 50 },
   rewards: [
-    { id: 'cheap', title: 'Дешёвая награда', description: 'Награда за сто искр', price: 100, icon: '🎁' },
-    { id: 'expensive', title: 'Дорогая награда', description: 'Награда за триста искр', price: 300, icon: '💎' },
+    { id: 'cheap', limit: 10, title: 'Дешёвая награда', description: 'Награда за сто искр', price: 100, icon: '🎁' },
+    { id: 'expensive', limit: 10, title: 'Дорогая награда', description: 'Награда за триста искр', price: 300, icon: '💎' },
     {
-      id: 'trophy', title: 'Награда за победу', description: 'Открывается победой над героем', price: 0, icon: '🏆',
+      id: 'trophy', limit: 10, title: 'Награда за победу', description: 'Открывается победой над героем', price: 0, icon: '🏆',
       when: { type: 'heroWin', hero: 'first-hero' }, unlock: 'Победи первого героя',
     },
   ],
@@ -108,8 +116,12 @@ export const demo: Content = {
     { id: 'hero-first', title: 'Трофей первого героя', description: 'Победить первого героя', icon: '🧤', sparks: 100, when: { type: 'heroWin', hero: 'first-hero' } },
   ],
   battles: {
-    rules: { entry: 100, win: 60, cupEntry: 300, hearts: 3, maxRounds: 5, dailyLimit: 2 },
-    heroes: [hero('first-hero', 'Первый герой', 'warmth', ['warmth', 'time', 'wit']), hero('second-hero', 'Второй герой', 'time', ['time', 'signature'])],
-    cup: ['first-hero', 'second-hero'],
+    rules: { entry: 0, win: 15, cupEntry: 0, rounds: 3, winsNeeded: 2, dailyLimit: 5 },
+    heroes: [
+      hero('first-hero', 'Первый герой', 'warmth', ['warmth', 'signature', 'time', 'wit']),
+      hero('second-hero', 'Второй герой', 'time', ['time', 'signature']),
+      hero('third-hero', 'Третий герой', 'wit', ['signature']),
+    ],
+    cup: ['first-hero', 'second-hero', 'third-hero'],
   },
 };

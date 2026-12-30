@@ -47,6 +47,11 @@ const invalid: Record<string, [Content, (c: Content) => void]> = {
   }],
   'нулевая цена награды': [demo, c => { c.rewards[0]!.price = 0; }],
   'повторный id награды': [demo, c => { c.rewards[1]!.id = c.rewards[0]!.id; }],
+  'награда без лимита': [demo, c => { delete (c.rewards[0] as { limit?: number }).limit; }],
+  'две награды на 90 дней': [demo, c => {
+    c.rewards[1]!.benefit = { type: 'days', value: 90 };
+    c.rewards[2]!.benefit = { type: 'days', value: 90 };
+  }],
   'больше 12 наград': [demo, c => {
     for (let i = c.rewards.length; i < 13; i++) c.rewards.push({ ...c.rewards[0]!, id: `reward-${i}` });
   }],

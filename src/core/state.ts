@@ -1,9 +1,9 @@
 import { getHero, getQuest } from './engine.ts';
 import type {
-  BattleProgress, Content, DailyState, DuelState, GameState, Move, QuestProgress, RoundLog, Stats,
+  BasicMove, BattleProgress, Content, DailyState, DuelState, GameState, QuestProgress, RoundLog, Stats,
 } from './types.ts';
 
-const MOVES: Move[] = ['warmth', 'time', 'wit', 'signature'];
+const MOVES: BasicMove[] = ['warmth', 'time', 'wit'];
 const OUTCOMES = ['win', 'lose', 'tie'] as const;
 
 function emptyBattle(): BattleProgress {
@@ -15,20 +15,20 @@ function emptyBattle(): BattleProgress {
 
 /** Незаконченный поединок переносится, если герой известен и поля похожи на настоящие. */
 function duelOf(content: Content, value: unknown): DuelState | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || !Number.isInteger(value.wins) || !Number.isInteger(value.losses)) return null;
   const hero = getHero(content, typeof value.heroId === 'string' ? value.heroId : null);
   if (!hero) return null;
   const { rules, cup } = content.battles;
   const log: RoundLog[] = Array.isArray(value.log)
     ? value.log.flatMap(item => {
       if (!isRecord(item)) return [];
-      const mine = item.mine as Move;
-      const theirs = item.theirs as Move;
+      const mine = item.mine as BasicMove;
+      const theirs = item.theirs as BasicMove;
       const outcome = item.outcome as typeof OUTCOMES[number];
       if (!MOVES.includes(mine) || !MOVES.includes(theirs) || !OUTCOMES.includes(outcome)) return [];
       return [{
         round: num(item.round), mine, theirs, outcome,
-        mineHearts: num(item.mineHearts), theirsHearts: num(item.theirsHearts),
+        mineWins: num(item.mineWins), theirsWins: num(item.theirsWins),
       }];
     })
     : [];
@@ -38,10 +38,8 @@ function duelOf(content: Content, value: unknown): DuelState | null {
     heroId: hero.id,
     stage: clamp(num(value.stage), Math.max(0, cup.length - 1)),
     round: num(value.round),
-    hearts: clamp(num(value.hearts) || rules.hearts, rules.hearts),
-    theirs: clamp(num(value.theirs) || rules.hearts, rules.hearts),
-    charge: clamp(num(value.charge), 2),
-    theirsCharge: clamp(num(value.theirsCharge), 2),
+    wins: clamp(num(value.wins), rules.rounds),
+    losses: clamp(num(value.losses), rules.rounds),
     log,
     entry: num(value.entry),
   };
@@ -61,6 +59,8 @@ export function createInitialState(content: Content): GameState {
     runs: 0,
     lastEndingId: null,
     daily: { lastDate: null, streak: 0, days: 0 },
+    clicker: { date: null, count: 0, lastTap: 0, unlocked: false },
+    auroraDay: null, auroraRound: null,
     referrals: 0,
     battle: emptyBattle(),
   };
@@ -103,7 +103,7 @@ export function migrateState(content: Content, raw: unknown): GameState {
     if (questId && typeof raw.sceneId === 'string' && getQuest(content, questId)?.scenes.some(scene => scene.id === raw.sceneId)) {
       sceneId = raw.sceneId;
     }
-  } else {
+  } else if (first) {
     quests[first] = { runs: num(raw.runs), secret: num(raw.secret), paid: [] };
     if (typeof raw.sceneId === 'string' && getQuest(content, first)?.scenes.some(scene => scene.id === raw.sceneId)) {
       questId = first;
@@ -164,6 +164,16 @@ export function migrateState(content: Content, raw: unknown): GameState {
     runs: num(raw.runs),
     lastEndingId: typeof raw.lastEndingId === 'string' && endings.includes(raw.lastEndingId) ? raw.lastEndingId : null,
     daily,
+    clicker: isRecord(raw.clicker) ? {
+      date: typeof raw.clicker.date === 'string' ? raw.clicker.date : null,
+      count: Math.min(1000, Math.max(0, num(raw.clicker.count))),
+      lastTap: typeof raw.clicker.lastTap === 'number' && Number.isSafeInteger(raw.clicker.lastTap) ? raw.clicker.lastTap : 0,
+      unlocked: raw.clicker.unlocked === true,
+    } : initial.clicker,
+    auroraDay: typeof raw.auroraDay === 'string' ? raw.auroraDay : null,
+    auroraRound: isRecord(raw.auroraRound) && typeof raw.auroraRound.seed === 'number'
+      && typeof raw.auroraRound.started === 'number' && typeof raw.auroraRound.date === 'string'
+      ? { seed: raw.auroraRound.seed, started: raw.auroraRound.started, date: raw.auroraRound.date } : null,
     referrals: num(raw.referrals),
     battle,
   };

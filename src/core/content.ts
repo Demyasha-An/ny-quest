@@ -172,6 +172,7 @@ function validateRoutes(quest: Quest, at: string, fail: (path: string, message: 
 }
 
 const CONDITIONS = [
+  'clicker',
   'endings', 'secretEndings', 'allEndings', 'allSecrets', 'quests', 'allQuests', 'questEndings',
   'streak', 'gifts', 'referrals', 'earned', 'duelWins', 'winStreak', 'heroWin', 'heroWins', 'cupWin',
 ] as const;
@@ -184,6 +185,10 @@ function validateCondition(content: Content, when: unknown, at: string, fail: (p
     return;
   }
   const condition = when as { type: string; count?: unknown; days?: unknown; sparks?: unknown; quest?: unknown; hero?: unknown };
+  if (content.arcadeOnly && ['endings', 'secretEndings', 'allEndings', 'allSecrets', 'quests', 'allQuests', 'questEndings'].includes(condition.type)) {
+    fail(at, 'сюжетные условия отключены в аркадном режиме');
+    return;
+  }
   switch (condition.type) {
     case 'endings':
     case 'secretEndings':
@@ -235,6 +240,10 @@ function validateRewards(content: Content, fail: (path: string, message: string)
     }
     if (!ID.test(reward.id)) fail(at, `id награды должен быть вида ${ID}`);
     if (ids.has(reward.id)) fail(at, 'повторный id награды');
+    if (!whole(reward.limit, 1, 1_000_000)) fail(at, 'limit: нужно положительное целое число');
+    if (reward.benefit !== undefined && (!reward.benefit ||
+      !['days', 'devices', 'points'].includes(reward.benefit.type) || !whole(reward.benefit.value, 1, 1_000_000)))
+      fail(at, 'benefit: нужны дни, устройства или баллы и положительное целое количество');
     ids.add(reward.id);
     if (!text(reward.title, LIMIT.title)) fail(at, `title: нужен текст до ${LIMIT.title} знаков`);
     if (!text(reward.description, LIMIT.description)) fail(at, `description: нужен текст до ${LIMIT.description} знаков`);
@@ -248,6 +257,8 @@ function validateRewards(content: Content, fail: (path: string, message: string)
       validateCondition(content, reward.when, at, fail);
     }
   });
+  const big = content.rewards.filter(reward => reward?.benefit?.type === 'days' && reward.benefit.value >= 90);
+  if (big.length > 1) fail('rewards', 'награда на 90 дней и больше может быть только одна');
 }
 
 function validateAchievements(content: Content, fail: (path: string, message: string) => void): void {
@@ -286,8 +297,8 @@ function validateBattles(content: Content, fail: (path: string, message: string)
     for (const key of ['entry', 'win', 'cupEntry'] as const) {
       if (!whole(rules[key], 0, 100_000)) fail(`battles.rules.${key}`, 'целое от 0 до 100000');
     }
-    if (!whole(rules.hearts, 1, 5)) fail('battles.rules.hearts', 'целое от 1 до 5');
-    if (!whole(rules.maxRounds, 1, 9)) fail('battles.rules.maxRounds', 'целое от 1 до 9');
+    if (!whole(rules.rounds, 1, 5)) fail('battles.rules.rounds', 'целое от 1 до 5');
+    if (!whole(rules.winsNeeded, 1, rules.rounds)) fail('battles.rules.winsNeeded', 'целое от 1 до rounds');
     if (!whole(rules.dailyLimit, 1, 50)) fail('battles.rules.dailyLimit', 'целое от 1 до 50');
   }
 
@@ -341,10 +352,12 @@ export function validateContent(content: Content): string[] {
 
   if (!whole(content.version, 1, 1000)) fail('version', 'нужно целое число от 1');
   if (!text(content.title, LIMIT.title)) fail('title', `нужен текст до ${LIMIT.title} знаков`);
-  if (!Array.isArray(content.quests) || !content.quests.length || content.quests.length > 40) {
+  if (!Array.isArray(content.quests) || (!content.arcadeOnly && !content.quests.length) || content.quests.length > 40) {
     fail('quests', 'нужно от 1 до 40 квестов');
     return problems;
   }
+
+  if (content.arcadeOnly && content.quests.length) fail('quests', 'в аркадном режиме список должен быть пустым');
 
   const questIds = new Set<string>();
   const endingIds = new Set<string>();

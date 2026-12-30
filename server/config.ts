@@ -16,8 +16,19 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
   if (!/^\d{4}-\d\d-\d\d$/.test(start) || new Date(start).toISOString().slice(0, 10) !== start)
     throw new Error('Invalid CAMPAIGN_START');
   const port = integer('PORT', 8080, 0, 65535);
+  const origin = env.REZEIS_ORIGIN?.trim() || '';
+  if (origin) {
+    const url = new URL(origin);
+    if (url.protocol !== 'https:' || ![url.origin, `${url.origin}/`].includes(origin))
+      throw new Error('Invalid REZEIS_ORIGIN');
+  }
   return {
     dev, port, start,
+    rezeis: {
+      origin: origin.replace(/\/$/, ''),
+      key: env.REZEIS_API_KEY?.trim() || '',
+      previewId: dev ? env.REZEIS_DEV_TELEGRAM_ID?.trim() || '' : '',
+    },
     publicUrl: required('PUBLIC_URL', `http://localhost:${port}`),
     cabinetUrl: required('CABINET_URL'),
     botToken: required('BOT_TOKEN'),

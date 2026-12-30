@@ -1,4 +1,13 @@
-# Как написать квест
+# Контент аркадного центра d3mvpn
+
+В активном режиме `content.arcadeOnly = true` на главной доступен кликер. Цикл — 1000 нажатий. Каждые 100 нажатий дают 3 искры, максимум 30 искр в сутки. В полночь по Москве незавершённый цикл продолжается с прежнего счёта. После завершения тысячи новый цикл начинается только на следующий день.
+
+Первая тысяча выполняет условие `clicker` и открывает в магазине `click-three` (+3 дня VPN). Один приз на игрока, максимум 50 получателей. Бронирования нет.
+
+Сюжетная механика и файлы сохранены только для совместимости со старыми сохранениями и тестовой конфигурацией. В активном режиме сервер отдаёт `quests: []`, отклоняет `start` и `choose` и не выдаёт сюжетные достижения.
+
+<details>
+<summary>Архив: формат квестов для старой тестовой конфигурации</summary>
 
 Один квест — один файл `content/quests/<id>.json`. Имя файла совпадает с `id` квеста. Пример готового квеста — `content/quests/tower.json`.
 
@@ -91,58 +100,60 @@ node scripts/check-quest.mjs content/quests/<id>.json
 
 Код 0 и строка `ok:` — квест готов. Любую ошибку исправь и запусти снова.
 
+</details>
+
 ## Манифест
 
-`content/content.json` собирает набор: порядок квестов, подарки дней, правила искр, магазин наград и достижения.
+`content/content.json` задаёт режим игры, подарки дней, правила искр, магазин наград и достижения.
 
 ```json
 {
+  "arcadeOnly": true,
   "rewards": [
-    { "id": "day", "title": "День в подарок", "description": "Сутки VPN сверх тарифа.", "price": 120, "icon": "📅" }
-  ],
-  "achievements": [
-    { "id": "first-ending", "title": "Первый шаг", "description": "Найди первую концовку.", "icon": "🎄", "sparks": 20,
-      "when": { "type": "endings", "count": 1 } }
+    { "id": "click-three", "limit": 50, "title": "+3 дня VPN", "description": "Три дня VPN сверх тарифа.", "price": 0, "icon": "📅",
+      "when": { "type": "clicker" }, "unlock": "Набери 1000 нажатий в кликере.",
+      "benefit": { "type": "days", "value": 3 } }
   ]
 }
 ```
 
-- Награда: `id` в формате квеста, `title` до 64 знаков, `description` до 200, `price` — цена в искрах, `icon` — эмодзи. Наград от 1 до 12.
+- Награда: `id` в формате `^[a-z][a-z0-9-]{1,39}$`, `title` до 64 знаков, `description` до 200, `price` — цена в искрах, `icon` — эмодзи. Наград от 1 до 12.
 - Награда с условием: `price` равен 0, добавляются `when` (условие) и `unlock` (что нужно сделать, до 200 знаков). Такая награда не покупается, а открывается достижением.
 - Достижение: те же поля плюс `sparks` — бонус за получение, и `when` — условие. Достижений не больше 40.
-- Условия `when`: `endings`/`secretEndings` (`count`), `allEndings`, `allSecrets`, `quests` (`count`), `allQuests`, `questEndings` (`quest`, `count`), `streak` (`days`), `gifts` (`days`), `referrals` (`count`), `earned` (`sparks`), `duelWins` (`count`), `winStreak` (`count`), `heroWin` (`hero`), `heroWins` (`count`), `cupWin`.
+- Условия `when`: `clicker`, `streak` (`days`), `gifts` (`days`), `referrals` (`count`), `earned` (`sparks`), `duelWins` (`count`), `winStreak` (`count`), `heroWin` (`hero`), `heroWins` (`count`), `cupWin`.
 
 Пул промокодов каждой награды создаётся в панели скриптом `scripts/promo-pool.mjs` и загружается в админке игры под `id` награды:
 
-| id награды | Что выдаёт | Команда |
-|---|---|---|
-| `day` | 1 день | `--type DURATION --value 1` |
-| `traffic` | 10 ГБ | `--type TRAFFIC --value 10` |
-| `basic` | скидка 20% | `--type PURCHASE_DISCOUNT --value 20 --expires 2027-01-15` |
-| `devices` | 1 устройство | `--type DEVICES --value 1` |
-| `week` | 7 дней | `--type DURATION --value 7` |
-| `secret` | скидка 30% | `--type PURCHASE_DISCOUNT --value 30 --expires 2027-01-31` |
-| `month` | 30 дней | `--type DURATION --value 30` |
-| `quarter` | 90 дней | `--type DURATION --value 90` |
+| id награды | Что выдаёт | Лимит | Команда |
+|---|---|---:|---|
+| `click-three` | 3 дня за кликер, отдельный пул | 50 | `--count 50 --type DURATION --value 3` |
+| `day` | 1 день | 200 | `--count 200 --type DURATION --value 1` |
+| `three-days` | 3 дня | 100 | `--count 100 --type DURATION --value 3` |
+| `week` | 7 дней | 50 | `--count 50 --type DURATION --value 7` |
+| `month` | 30 дней | 10 | `--count 10 --type DURATION --value 30` |
+| `devices` | 1 устройство | 50 | `--count 50 --type DEVICES --value 1` |
+| `duel-days` | 3 дня за серию побед | 30 | `--count 30 --type DURATION --value 3` |
+| `cup` | 90 дней за кубок | 1 | `--count 1 --type DURATION --value 90` |
 
-| `duel` | ������ 25% | `--type PURCHASE_DISCOUNT --value 25 --expires 2027-01-31` |
-| `cup` | 90 ���� | `--type DURATION --value 90` |
+У каждой награды обязателен `limit` — сколько раз её можно выдать за кампанию. Награда на 90 дней и больше может быть только одна. Коды сверх лимита админка не сохраняет. Награды выдаются только при активной подписке.
 
-## ����������� �����
+`benefit.type` — `days`, `devices` или `points`, `benefit.value` — количество. `points-10` и `points-50` доступны только в тестовом режиме. Баллы не являются промокодами: тестовый обмен записывается в `test_claims` с пустым кодом, не меняет счёт в Rezeis и сбрасывается с прогрессом. Старые пулы `traffic`, `basic`, `secret` и `duel` не переиспользуются.
 
-����� � ������� ��������� � `content/battles.json`:
+## Праздничные битвы
+
+Герои и правила поединков — `content/battles.json`:
 
 ```json
 {
-  "rules": { "entry": 100, "win": 60, "cupEntry": 300, "hearts": 3, "maxRounds": 5, "dailyLimit": 10 },
+  "rules": { "entry": 0, "win": 15, "cupEntry": 0, "rounds": 3, "winsNeeded": 2, "dailyLimit": 5 },
   "heroes": [
     {
-      "id": "elochik", "name": "�������", "title": "���������� ��������",
-      "trophy": "�������", "trophyIcon": "??", "style": "warmth",
-      "moves": { "warmth": "�", "time": "�", "wit": "�" },
-      "signature": { "name": "������ ������", "text": "�" },
+      "id": "elochik", "name": "Ёлочник", "title": "Победитель ёлочника",
+      "trophy": "Варежки", "trophyIcon": "??", "style": "warmth",
+      "moves": { "warmth": "…", "time": "…", "wit": "…" },
+      "signature": { "name": "Укрыть пледом", "text": "…" },
       "pattern": ["warmth", "wit", "time"],
-      "intro": "�", "win": "�", "lose": "�", "tie": "�",
+      "intro": "…", "win": "…", "lose": "…", "tie": "…",
       "art": "market"
     }
   ],
@@ -150,12 +161,12 @@ node scripts/check-quest.mjs content/quests/<id>.json
 }
 ```
 
-- `rules`: `entry` � `win` � ���� ����� � ����� �� ������, `cupEntry` � ���� � �����, `hearts` � ������ �������� (1�5), `maxRounds` � ������ ������� (1�9), `dailyLimit` � ��������� � ����� (1�50).
-- `heroes`: �� 1 �� 12 ������. `id` � ������� ������, `name`/`title`/`trophy` �� 64 ������, `trophyIcon` � ������, `art` � ���� �����������.
-- `style` � �������� ��� ����� (`warmth`, `time`, `wit`): �� �� �����, ����� ������ ������� ����, � ������ ��� ���.
-- `moves` � ������� ����� �� ������ ���, �� 70 ������. `signature.name` � �� 70 ������, `signature.text` � �� 320.
-- `pattern` � ������: ���� �� ������� �� �����, �� 1 �� 9 �������� �� `warmth`, `time`, `wit`, `signature`.
-- `intro`, `win`, `lose`, `tie` � ������� ����� �� 320 ������: ����� �� ��������, ��� ���������, ��� ������ � �����.
-- `cup` � id ������-������ �����, �� 2 �� 5, ��� ��������.
+- Все поля `rules` — целые числа. `entry`, `cupEntry` и `win` — от 0 до 100000: поединки и кубок бесплатны, победа приносит 15 искр. `rounds` — предел раундов (1–5), `winsNeeded` — сколько раундов нужно выиграть для досрочной победы (1–`rounds`), `dailyLimit` — сколько поединков можно начать за сутки (1–50). Кубок считается одной попыткой.
+- `heroes`: от 1 до 12 героев. `id` в формате квеста, `name`/`title`/`trophy` до 64 знаков, `trophyIcon` — эмодзи, `art` — ключ иллюстрации.
+- `style` — основной ход героя (`warmth`, `time`, `wit`), если в `pattern` нет базовых ходов.
+- `moves` — реплики героя на каждый ход, до 70 знаков. Для совместимости нужны `signature.name` (до 70 знаков) и `signature.text` (до 320), но в игре они не используются.
+- `pattern` — от 1 до 9 ходов. Игра пропускает все `signature` и повторяет оставшиеся ходы (`warmth`, `time`, `wit`) по кругу.
+- `intro`, `win`, `lose`, `tie` — реплики героя до 320 знаков: выход на поединок, его поражение, его победа и ничья.
+- `cup` — id героев-этапов кубка, от 2 до 5, без повторов.
 
-������� ��������: ����� ��������� ��������, �������� � �����, ����� � �����; ���������� ��� � �����; �������� ���� ���� ����� ������� ��� � ������� ������ 2. ���������� ����� ����� ������, ����� � ���������� `hero-<id>`.
+Тепло одолевает смекалку, смекалка — время, время — тепло. Одинаковые ходы не меняют счёт. Поединок идёт до двух выигранных раундов, но не дольше трёх. По истечении раундов побеждает тот, кто ведёт в счёте. При равенстве — ничья, серия сохраняется. Первая победа над героем даёт трофей, титул и достижение `hero-<id>`.

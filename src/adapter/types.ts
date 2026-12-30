@@ -7,6 +7,10 @@ import type { Content, EventResult, GameEvent, GameState } from '../core/types.t
  */
 export type RewardState = 'locked' | 'available' | 'claimed' | 'empty';
 
+export type Subscription =
+  | { status: 'disabled' | 'unavailable' | 'missing' }
+  | { status: 'active' | 'inactive'; expiresAt: string | null };
+
 export interface Player {
   id: string;
   name: string;
@@ -29,7 +33,11 @@ export interface GameConfig {
   campaignActive: boolean;
 }
 
+export type Stock = { left: number; limit: number; test: boolean };
 export interface Bootstrap {
+  /** Статус подписки на момент ответа; награды выдаются только при active. */
+  subscription?: Subscription;
+  stock?: Record<string, Stock>;
   player: Player;
   content: Content;
   state: GameState;
@@ -41,12 +49,14 @@ export interface Bootstrap {
 }
 
 export interface EventResponse {
+  stock?: Record<string, Stock>;
   state: GameState;
   result: EventResult;
   rewards: Record<string, RewardState>;
 }
 
 export interface ClaimResponse {
+  stock?: Record<string, Stock>;
   code: string;
   /** Состояние после списания цены. */
   state: GameState;
@@ -56,6 +66,7 @@ export interface ClaimResponse {
 /** Всё, что зависит от окружения. Игра знает только этот интерфейс. */
 export interface GameAdapter {
   readonly kind: 'telegram' | 'dev';
+  subscription?(): Promise<Subscription>;
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
   /** Покупка награды за искры: списывает цену и выдаёт промокод. */

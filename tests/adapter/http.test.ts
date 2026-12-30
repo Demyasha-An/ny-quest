@@ -52,6 +52,17 @@ test('session отправляет initData и сохраняет токен д�
   assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { event: { type: 'start', questId: 'tower' } });
 });
 
+test('профиль передаёт только сессию игры, без идентификатора пользователя', async () => {
+  const { fetch, calls } = recorder(call => call.url === '/api/session'
+    ? json({ token: 't', bootstrap: {} }) : json({ status: 'active', expiresAt: null }));
+  const api = createApiClient({ fetch });
+  await api.sessionDev('multi');
+  assert.equal((await api.subscription()).status, 'active');
+  assert.deepEqual(calls[1], {
+    url: '/api/subscription', method: 'GET', headers: { Authorization: 'Bearer t' }, body: null,
+  });
+});
+
 test('session передаёт реферал, если он есть', async () => {
   const { fetch, calls } = recorder(() => json({ token: 't', bootstrap: {} }));
   await createApiClient({ fetch }).session('init', 'ref_ABC');

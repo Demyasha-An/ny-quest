@@ -15,6 +15,7 @@ interface FakeApi extends ApiClient {
 function fakeApi(): FakeApi {
   const api: FakeApi = {
     sessionCalls: [],
+    async subscription() { return { status: 'disabled' }; },
     bootstrapCalls: 0,
     failBootstrap: null,
     hasSession: () => api.sessionCalls.length > 0,

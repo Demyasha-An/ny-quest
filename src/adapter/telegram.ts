@@ -46,6 +46,7 @@ export function createTelegramAdapter(api: ApiClient, win: TelegramWindow): Game
 
   return {
     kind: 'telegram',
+    subscription: () => api.subscription(),
     async bootstrap() {
       // Сессия уже открыта: обновляем по токену. initData живёт 24 часа, токен — 30 суток.
       if (api.hasSession()) {

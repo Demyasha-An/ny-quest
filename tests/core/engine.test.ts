@@ -96,6 +96,8 @@ test('золотой маршрут: секретная концовка и от
     sparks: 147, earned: 147, endings: ['first_secret'], achievements: ['first-ending'],
     quests: { first: { runs: 1, secret: 1, paid: ['kind', 'secret'] } }, runs: 1,
     lastEndingId: 'first_secret', daily: { lastDate: null, streak: 0, days: 0 }, referrals: 0,
+    auroraDay: null, auroraRound: null,
+    clicker: { date: null, count: 0, lastTap: 0, unlocked: false },
     battle: initial.battle,
   });
   assert.equal(result.ending?.id, 'first_secret');

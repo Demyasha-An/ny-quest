@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Content } from '../src/core/types.ts';
 import { equal } from './auth.ts';
 import { transaction } from './db.ts';
-import { isReward } from './rewards.ts';
+import { isReward, stock } from './rewards.ts';
 
 export function adminAllowed(params: URLSearchParams, token: string) {
   return !!token && equal(params.get('token') || '', token);
@@ -10,11 +10,20 @@ export function adminAllowed(params: URLSearchParams, token: string) {
 
 export function addCodes(db: DatabaseSync, content: Content, kind: unknown, body: string) {
   const codes = body.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  if (!isReward(content, kind) || !codes.length) return null;
+  const reward = typeof kind === 'string' ? content.rewards.find(item => item.id === kind) : undefined;
+  if (!reward || !codes.length) return null;
+  if (reward.benefit?.type === 'points') return null;
   return transaction(db, () => {
     const insert = db.prepare('INSERT INTO codes VALUES(?,?) ON CONFLICT(code,kind) DO NOTHING');
     let added = 0;
-    for (const code of codes) added += Number(insert.run(code, kind).changes);
+    let total = Number(db.prepare('SELECT count(*) n FROM codes WHERE kind=?').get(reward.id)!.n);
+    // Лимит награды — потолок и для загруженного пула: лишние коды не сохраняются.
+    for (const code of codes) {
+      if (total >= reward.limit) break;
+      const changed = Number(insert.run(code, reward.id).changes);
+      added += changed;
+      if (changed) total += 1;
+    }
     return { added };
   });
 }
@@ -31,22 +40,26 @@ export function adminPage(db: DatabaseSync, content: Content, hidden: readonly s
     ? `SELECT count(*) n FROM referrals WHERE host NOT IN (${marks}) AND guest NOT IN (${marks})`
     : 'SELECT count(*) n FROM referrals';
   const stats = db.prepare(`SELECT count(*) players,
-    count(*) FILTER(WHERE json_array_length(state,'$.endings')>0) finished,
+    count(*) FILTER(WHERE json_extract(state,'$.clicker.unlocked')=1) finished,
     count(*) FILTER(WHERE json_extract(state,'$.battle.wins')>0) duelists,
     coalesce(sum(json_extract(state,'$.battle.wins')),0) wins,
     count(*) FILTER(WHERE json_extract(state,'$.battle.cup')=1) cups,
     (${invited}) invited FROM players${where}`).get(...hidden, ...hidden)!;
-  const pools = content.rewards.map(reward => {
+  const promoRewards = content.rewards.filter(r => r.benefit?.type !== 'points');
+  const limited = stock(db, content, false);
+  const pools = promoRewards.map(reward => {
     const row = db.prepare(`SELECT (SELECT count(*) FROM codes WHERE kind=?) total,
       (SELECT count(*) FROM gifts WHERE kind=?) issued`).get(reward.id, reward.id)!;
     const empty = Number(row.total) === 0 ? ' — пул пуст, загрузите коды' : '';
-    return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}${empty}</li>`;
+    const quota = limited[reward.id];
+    const note = quota ? ` · лимит ${quota.limit}, доступно ${quota.left}` : '';
+    return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}${note}${empty}</li>`;
   });
-  const options = content.rewards.map(reward =>
+  const options = promoRewards.map(reward =>
     `<option value="${escape(reward.id)}">${escape(reward.title)} — ${reward.price} искр</option>`).join('');
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Статистика</title>
-    <h1>Спаси Новый год</h1>
-    <p>Игроков: ${stats.players}. Нашли концовку: ${stats.finished}. Приглашено: ${stats.invited}.</p>
+    <h1>Игровой центр d3mvpn</h1>
+    <p>Игроков: ${stats.players}. Зарядили сферу: ${stats.finished}. Приглашено: ${stats.invited}.</p>
     <p>Победили в поединке: ${stats.duelists}. Побед в поединках: ${stats.wins}. Кубков: ${stats.cups}.</p>
     <ul>${pools.join('')}</ul><a id="csv">Скачать CSV</a>
     <h2>Загрузка промокодов</h2>
@@ -76,11 +89,11 @@ export function exportCsv(db: DatabaseSync, content: Content, hidden: readonly s
   const ids = content.rewards.map(reward => reward.id);
   const columns = ids.map(id => `EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='${id}') AS "${id}"`).join(',');
   const rows = db.prepare(`SELECT id, json_extract(state,'$.sparks') sparks,
-    json_extract(state,'$.runs') runs, json_array_length(state,'$.endings') endings,
+    coalesce(json_extract(state,'$.clicker.count'),0) taps, coalesce(json_extract(state,'$.clicker.unlocked'),0) charged,
     coalesce(json_array_length(state,'$.achievements'),0) achievements,
     coalesce(json_extract(state,'$.battle.wins'),0) wins,
     json_extract(state,'$.referrals') referrals, ${columns}
     FROM players${where} ORDER BY id`).all(...hidden);
-  return [['id', 'sparks', 'runs', 'endings', 'achievements', 'wins', 'referrals', ...ids].join(','),
+  return [['id', 'sparks', 'taps', 'charged', 'achievements', 'wins', 'referrals', ...ids].join(','),
     ...rows.map(row => Object.values(row).join(','))].join('\r\n');
 }

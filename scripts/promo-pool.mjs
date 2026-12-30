@@ -3,12 +3,10 @@
 // Логин и пароль администратора запрашиваются на месте и нигде не сохраняются.
 //
 // Примеры:
-//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --count 300 --type PURCHASE_DISCOUNT --value 20 --expires 2027-01-15
+//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --count 300 --type DEVICES --value 1
 //   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27D --count 150 --type DURATION --value 1
 //
-// Типы соответствуют промокодам панели: DURATION (дни), TRAFFIC (ГБ),
-// DEVICES (устройства), PURCHASE_DISCOUNT и PERSONAL_DISCOUNT (процент скидки).
-// Для скидок --value можно не указывать: берётся --percent.
+// Только DURATION (дни) и DEVICES (устройства). Баллы не являются промокодами.
 //
 // Готовые коды пишутся в файл, по одному на строку. Загрузите его в админке игры
 // под тем же id награды, для которой пул создан.
@@ -22,15 +20,13 @@ function arg(name, fallback) {
   return index > -1 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
 }
 
-const TYPES = ['DURATION', 'TRAFFIC', 'DEVICES', 'SUBSCRIPTION', 'PURCHASE_DISCOUNT', 'PERSONAL_DISCOUNT'];
-const DISCOUNTS = ['PURCHASE_DISCOUNT', 'PERSONAL_DISCOUNT'];
+const TYPES = ['DURATION', 'DEVICES'];
 
 const panel = arg('panel', '').replace(/\/+$/, '');
 const prefix = arg('prefix', 'NY');
 const count = Number(arg('count', '100'));
-const type = arg('type', 'PURCHASE_DISCOUNT');
-const isDiscount = DISCOUNTS.includes(type);
-const value = Number(arg('value', isDiscount ? arg('percent', '20') : '0'));
+const type = arg('type', '');
+const value = Number(arg('value', '0'));
 const expires = arg('expires', '');
 const out = arg('out', `promo-${prefix.toLowerCase()}.txt`);
 
@@ -42,12 +38,8 @@ if (!TYPES.includes(type)) {
   console.error(`--type должен быть одним из: ${TYPES.join(', ')}`);
   process.exit(2);
 }
-if (type === 'SUBSCRIPTION') {
-  console.error('SUBSCRIPTION требует снимок тарифа панели — создайте такие коды вручную.');
-  process.exit(2);
-}
-if (!Number.isInteger(value) || value < 1 || (isDiscount && value > 100)) {
-  console.error(isDiscount ? '--value (или --percent): целое от 1 до 100' : '--value: целое больше нуля');
+if (!Number.isInteger(value) || value < 1 || value > 1_000_000) {
+  console.error('--value: целое от 1 до 1000000');
   process.exit(2);
 }
 if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) {
