@@ -64,23 +64,23 @@ tbody tr:first-child td:first-child { color: #ffdb86 }
 tbody tr:nth-child(2) td:first-child { color: #d0daff }
 tbody tr:nth-child(3) td:first-child { color: #ffac87 }
 .mine { color: var(--lilac); font-weight: 700 }
-.countdown {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
-  margin: -8px 2px 16px; font-size: 13px; color: var(--muted);
-}
-.countdown b { color: white; font-variant-numeric: tabular-nums }
+header { margin-bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center }
+header .brand { min-width: 0 }
+header .balance { justify-self: end }
+.countdown { display: grid; justify-items: center; text-align: center; line-height: 1.15; font-size: 11px; color: var(--muted) }
+.countdown b { font-size: 14px; color: white; font-variant-numeric: tabular-nums }
 .podium { display: grid; grid-template-columns: 1fr 1.1fr 1fr; gap: 8px; align-items: end }
 .podium .step {
   display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
-  min-width: 0; padding: 12px 8px 14px; border-radius: 16px 16px 10px 10px;
+  min-width: 0; min-height: 104px; padding: 12px 8px 14px; border-radius: 16px 16px 10px 10px;
   background: #ffffff0f; border: 1px solid var(--line);
 }
-.podium .place-1 { padding-top: 22px; padding-bottom: 28px; background: linear-gradient(#ffdb8626, #ffffff0a); border-color: #ffdb8655 }
-.podium .place-2 { background: linear-gradient(#d0daff1f, #ffffff0a) }
-.podium .place-3 { background: linear-gradient(#ffac871f, #ffffff0a) }
+.podium .place-1 { min-height: 178px; padding-top: 24px; background: linear-gradient(#ffdb8626, #ffffff0a); border-color: #ffdb8655 }
+.podium .place-2 { min-height: 134px; background: linear-gradient(#d0daff1f, #ffffff0a) }
+.podium .place-3 { min-height: 104px; background: linear-gradient(#ffac871f, #ffffff0a) }
 .podium .medal { font-size: 30px; line-height: 1 }
 .podium b { font-size: 14px }
-.podium p { font-size: 13px; color: var(--muted) }
+.podium p { font-size: 13px; font-weight: 700; color: white }
 .podium .mine p { color: inherit }
 .copy { display: flex; gap: 6px }
 .copy input { flex: 1; background: #0a08127a; border: 1px solid var(--line); border-radius: 12px; padding: 10px }

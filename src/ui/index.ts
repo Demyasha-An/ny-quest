@@ -108,9 +108,9 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     current = tab;
     window.clearInterval(clock);
     root.innerHTML = `<div class="layout"><header><div class="brand">${logo}d3mvpn</div>
+      <div class="countdown" role="timer" aria-live="off" aria-label="Время до розыгрыша призов"><span>До розыгрыша</span><b></b></div>
       <button class="balance" aria-label="Баллы d3mvpn, открыть профиль">${glyph('points')}<b>${points(data.state.points)}</b></button>
-      </header><div class="countdown" role="timer" aria-live="off"><span>До розыгрыша призов</span><b></b></div>
-      <main></main><nav aria-label="Разделы"></nav></div>`;
+      </header><main></main><nav aria-label="Разделы"></nav></div>`;
     root.querySelector('button')!.onclick = () => show('profile');
     const left = root.querySelector<HTMLElement>('.countdown b')!;
     const tick = () => { left.textContent = untilDraw(); };
