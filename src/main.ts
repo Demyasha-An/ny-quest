@@ -8,12 +8,11 @@ import type { Content } from './core/types.ts';
 import { resolveMode } from './mode.ts';
 import { mount } from './ui/index.ts';
 import raw from '../content/content.json' with { type: 'json' };
-import battles from '../content/battles.json' with { type: 'json' };
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Не найден контейнер #app');
 
-const devContent = { ...raw, battles } as unknown as Content;
+const devContent = raw as unknown as Content;
 
 const params = new URLSearchParams(location.search);
 const start = params.get('start');

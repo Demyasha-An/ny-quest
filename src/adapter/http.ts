@@ -1,5 +1,5 @@
 import type { GameEvent } from '../core/types.ts';
-import type { Bootstrap, ClaimResponse, EventResponse, Subscription } from './types.ts';
+import type { Bootstrap, Leaderboard, Prizes, EventResponse, Subscription } from './types.ts';
 
 export interface ApiClient {
   subscription(): Promise<Subscription>;
@@ -10,8 +10,8 @@ export interface ApiClient {
   hasSession(): boolean;
   bootstrap(): Promise<Bootstrap>;
   send(event: GameEvent): Promise<EventResponse>;
-  /** Покупка награды: списывает цену и выдаёт промокод. */
-  claim(rewardId: string): Promise<ClaimResponse>;
+  leaderboard(): Promise<Leaderboard>;
+  prizes(): Promise<Prizes>;
   /** Сброс прогресса; сервер отвечает 403, если аккаунт не тестовый. */
   reset(): Promise<Bootstrap>;
 }
@@ -20,11 +20,18 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
 
-  constructor(status: number, code: string) {
+  readonly reason?: 'channel' | 'subscription' | 'unavailable';
+  readonly channelUrl?: string;
+  readonly cabinetUrl?: string;
+
+  constructor(status: number, code: string, reason?: unknown, channelUrl?: unknown, cabinetUrl?: unknown) {
     super(code);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    if (reason === 'channel' || reason === 'subscription' || reason === 'unavailable') this.reason = reason;
+    if (typeof channelUrl === 'string') this.channelUrl = channelUrl;
+    if (typeof cabinetUrl === 'string') this.cabinetUrl = cabinetUrl;
   }
 }
 
@@ -72,7 +79,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         data = null;
       }
     }
-    if (!response.ok) throw new ApiError(response.status, errorCode(data, response.status));
+    if (!response.ok) {
+      const info = data as Record<string, unknown> | null;
+      throw new ApiError(response.status, errorCode(data, response.status), info?.reason, info?.channelUrl, info?.cabinetUrl);
+    }
     return data as T;
   }
 
@@ -98,11 +108,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return request<Bootstrap>('GET', '/api/bootstrap');
     },
     send(event) {
-      return request<EventResponse>('POST', '/api/event', { event });
+      const { type } = event;
+      const payload = event.type === 'throw' ? { type, seed: event.seed, time: event.time, x: event.x, y: event.y }
+        : event.type === 'roundFinish' ? { type, seed: event.seed } : { type };
+      return request<EventResponse>('POST', '/api/event', { event: payload });
     },
-    claim(rewardId) {
-      return request<ClaimResponse>('POST', '/api/reward/claim', { reward: rewardId });
-    },
+    leaderboard: () => request<Leaderboard>('GET', '/api/leaderboard'),
+    prizes: () => request<Prizes>('GET', '/api/prizes'),
     reset() {
       return request<Bootstrap>('POST', '/api/reset', {});
     },

@@ -6,7 +6,6 @@ import { openDb } from './db.ts';
 
 const cfg = config();
 const content = loadContent(cfg.contentDir);
-if (cfg.days > content.daily.length) throw new Error('CAMPAIGN_DAYS exceeds number of daily gifts');
 const db = openDb(cfg.dbPath);
 const server = api(cfg, db, content);
 server.listen(cfg.port, cfg.dev ? '127.0.0.1' : '0.0.0.0', () => {

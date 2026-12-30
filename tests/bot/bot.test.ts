@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBot, parseCommand } from '../../bot/index.ts';
 import { config } from '../../server/config.ts';
-import { loadPlayer, openDb, register, save, transaction } from '../../server/db.ts';
+import { loadPlayer, openDb, register, transaction } from '../../server/db.ts';
 import { loadContent } from '../../server/content.ts';
 
 test('Parse referral commands', () => {
@@ -52,12 +52,15 @@ test('Polling offset, deferred referral, launch URL, opt-out and reminder audien
   assert.equal(loadPlayer(db, '2'), null);
   login('2');
   login('2');
-  assert.equal(loadPlayer(db, '1')!.state.referrals, 1);
+  // Приглашение записано, но баллы придут только после проверки участия и minTaps нажатий.
+  assert.equal(loadPlayer(db, '1')!.state.referrals, 0);
+  const referral = db.prepare('SELECT guest,host,confirmed FROM referrals').get() as
+    { guest: string; host: string; confirmed: number } | undefined;
+  assert.deepEqual({ ...referral }, { guest: '2', host: '1', confirmed: 0 });
   await bot.handle(update(3, '/start'));
   await bot.handle(update(3, '/stop'));
   await bot.handle(update(4, '/start'));
   login('4');
-  save(db, '4', { ...loadPlayer(db, '4')!.state, endings: ['warm'] });
   await bot.handle(update(5, '/start'));
   sent.length = 0;
   const noon = Date.parse('2027-01-02T09:00:00Z');
@@ -65,7 +68,7 @@ test('Polling offset, deferred referral, launch URL, opt-out and reminder audien
   assert.equal(sent.length, 0);
   await bot.reminders(() => noon);
   await bot.reminders(() => noon + 60000);
-  assert.deepEqual(sent.map(s => s.chat_id).sort(), ['2', '5']);
+  assert.deepEqual(sent.map(s => s.chat_id).sort(), ['2', '4', '5']);
 });
 
 test('Кнопка отключения напоминаний выключает их, команда /stop остаётся', async t => {

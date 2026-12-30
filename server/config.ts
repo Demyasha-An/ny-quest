@@ -22,9 +22,13 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     if (url.protocol !== 'https:' || ![url.origin, `${url.origin}/`].includes(origin))
       throw new Error('Invalid REZEIS_ORIGIN');
   }
+  const channel = env.CHANNEL_ID?.trim().replace(/^@/, '') || '';
+  const username = channel && !/^-?\d+$/.test(channel) ? channel : '';
   return {
+    channelId: username ? `@${username}` : channel,
+    channelUrl: env.CHANNEL_URL?.trim() || (username ? `https://t.me/${username}` : ''),
     dev, port, start,
-    /** Временный режим: игра открыта всем до старта кампании, награды — тестовыми кодами. */
+    /** Временный доступ к игре без проверки участия; на розыгрыш не распространяется. */
     openAccess: env.OPEN_ACCESS === '1',
     rezeis: {
       origin: origin.replace(/\/$/, ''),

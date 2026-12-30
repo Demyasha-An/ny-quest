@@ -1,19 +1,18 @@
 import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
-import type { AuroraHit } from '../src/core/aurora.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { applyEvent, createInitialState } from '../src/core/index.ts';
-import type { Content, GameEvent, Move } from '../src/core/types.ts';
-import type { Bootstrap, EventResponse } from '../src/adapter/types.ts';
+import type { Content, GameEvent } from '../src/core/types.ts';
+import type { Bootstrap } from '../src/adapter/types.ts';
 import type { Config } from './config.ts';
 import { campaign } from './config.ts';
 import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
-import { loadGame, register, save, transaction } from './db.ts';
-import { claim, isReward, rewards, stock, testClaim, testRewards } from './rewards.ts';
-import { addCodes, adminAllowed, adminPage, exportCsv } from './admin.ts';
+import { confirm, loadGame, record, register, save, transaction } from './db.ts';
+import { addCodes, adminAllowed, adminPage, mark, pendingPoints, pointsCsv } from './admin.ts';
+import { draw, drawn, leaderboard } from './ranking.ts';
 import { serveStatic } from './static.ts';
-import { createSubscriptionReader } from './rezeis.ts';
+import { participation } from './eligibility.ts';
 
 async function body(req: IncomingMessage) {
   const chunks: Buffer[] = [];
@@ -43,26 +42,15 @@ function limiter() {
   };
 }
 
-function clientEvent(value: unknown, today: string, day: number, defaultQuest: string, now: number): GameEvent | null {
-  if (!value || typeof value !== 'object' || !('type' in value)) return null;
-  if (value.type === 'tap') return { type: 'tap', date: today, now };
-  if (value.type === 'auroraStart') return { type: 'auroraStart', date: today, seed: randomInt(1, 2 ** 32), now };
-  if (value.type === 'auroraFinish' && 'seed' in value && typeof value.seed === 'number'
-    && 'hits' in value && Array.isArray(value.hits))
-    return { type: 'auroraFinish', date: today, seed: value.seed, hits: value.hits as AuroraHit[], now };
-  if (value.type === 'start') {
-    // Старый клиент присылает start без квеста — открываем первый.
-    const questId = 'questId' in value && typeof value.questId === 'string' ? value.questId : defaultQuest;
-    return { type: 'start', questId };
-  }
-  if (value.type === 'claimDaily') return { type: 'claimDaily', date: today, day };
-  if (value.type === 'choose' && 'choiceId' in value && typeof value.choiceId === 'string')
-    return { type: 'choose', choiceId: value.choiceId };
-  // Дату поединка считает сервер: клиент не может продлить лимит суток.
-  if (value.type === 'duel' && 'heroId' in value && typeof value.heroId === 'string')
-    return { type: 'duel', heroId: value.heroId, mode: (value as { mode?: unknown }).mode === 'cup' ? 'cup' : 'duel', date: today };
-  if (value.type === 'round' && 'move' in value && typeof value.move === 'string')
-    return { type: 'round', move: value.move as Move };
+function clientEvent(value: unknown, date: string, now: number): GameEvent | null {
+  if (!value || typeof value !== 'object') return null;
+  const { type, seed, time, x, y } = value as Record<string, unknown>;
+  if (type === 'tap') return { type, date, now };
+  if (type === 'roundStart') return { type, date, now, seed: randomInt(1, 2 ** 32) };
+  if (typeof seed !== 'number') return null;
+  if (type === 'roundFinish') return { type, date, now, seed };
+  if (type === 'throw' && typeof time === 'number' && typeof x === 'number' && typeof y === 'number')
+    return { type, date, now, seed, time, x, y };
   return null;
 }
 
@@ -71,13 +59,8 @@ export function api(
   request: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ) {
   const allow = limiter();
-  const isSuper = (id: string) => cfg.superusers.includes(id);
-  const reader = createSubscriptionReader(cfg, request, clock);
-  /** Награды выдаются только при активной подписке; тестовый аккаунт проверку не проходит. */
-  const eligible = async (id: string, superuser: boolean) =>
-    superuser || cfg.openAccess || !reader.enforced || (await reader.read(id)).status === 'active';
-  const withSubscription = async (data: Bootstrap): Promise<Bootstrap> =>
-    ({ ...data, subscription: await reader.read(data.player.id) });
+  const access = participation(cfg, request, clock);
+  const urls = { channelUrl: cfg.channelUrl, cabinetUrl: cfg.cabinetUrl };
   async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -86,6 +69,7 @@ export function api(
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
     }
     const fail = (status: number, error: string) => json(status, { error });
+    const denied = (reason: string) => json(403, { error: 'not_eligible', reason, ...urls });
     const [path = '', search] = (req.url || '').split('?', 2);
     const route = `${req.method} ${path}`;
     if (Number(req.headers['content-length']) > 65536) return fail(413, 'too_large');
@@ -100,45 +84,56 @@ export function api(
         res.end(adminPage(db, content, cfg.superusers));
         return;
       }
-      if (route === 'GET /admin/export.csv') {
+      if (route === 'GET /admin/points.csv') {
+        // В кабинет переносятся баллы только тех, кто проходит проверку сейчас: открытый режим её не обходит.
+        const allowed = [];
+        for (const row of pendingPoints(db, cfg.superusers)) {
+          const verdict = await access.check(String(row.player), true);
+          if (!verdict.ok && verdict.reason === 'unavailable') return fail(503, 'unavailable');
+          if (verdict.ok) allowed.push(row);
+        }
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', 'attachment; filename="players.csv"');
-        res.end(exportCsv(db, content, cfg.superusers));
+        res.setHeader('Content-Disposition', 'attachment; filename="points.csv"');
+        res.end(pointsCsv(allowed));
         return;
+      }
+      if (route === 'POST /admin/points/mark') {
+        const result = mark(db, raw);
+        return result ? json(200, result) : fail(400, 'bad_ids');
       }
       if (route === 'POST /admin/codes') {
         const result = addCodes(db, content, params.get('kind'), raw);
         return result ? json(200, result) : fail(400, 'bad_codes');
+      }
+      if (route === 'POST /admin/draw') {
+        const result = await draw(db, content, cfg.superusers, id => access.check(id, true));
+        return json('error' in result ? result.error === 'unavailable' ? 503 : 409 : 200, result);
       }
       return fail(404, 'not_found');
     }
     if (!path.startsWith('/api/') && req.method === 'GET') return serveStatic(root, path, res);
     let data: Record<string, unknown> = {};
     if (req.method === 'POST') {
-      try {
-        data = JSON.parse(raw);
-      } catch { return fail(400, 'bad_json'); }
+      try { data = JSON.parse(raw); } catch { return fail(400, 'bad_json'); }
       if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(400, 'bad_json');
     }
     const now = clock();
     const { today, day, campaignActive } = campaign(cfg, now);
     const live = campaignActive || cfg.openAccess;
-    const giftDay = day || 1;
-    function bootstrap(id: string): Bootstrap {
+    async function bootstrap(id: string): Promise<Bootstrap> {
+      const subscription = await access.read(id);
       const { state, player, referralCode } = loadGame(db, id, content)!;
-      const superuser = isSuper(id);
-      const test = superuser || cfg.openAccess;
-      const gifts = db.prepare(test
-        ? 'SELECT kind,code FROM test_claims WHERE player=?'
-        : 'SELECT kind,code FROM gifts WHERE player=?').all(id);
+      const superuser = cfg.superusers.includes(id);
+      const codes = db.prepare(`SELECT kind,code FROM gifts WHERE player=?
+        UNION ALL SELECT prize,code FROM prizes WHERE player=?`).all(id, id);
+      const pending = db.prepare('SELECT sum(delta) n FROM points_ledger WHERE player=? AND credited=0').get(id);
       return {
-        state, player: superuser ? { ...player, superuser: true } : player, content,
-        stock: stock(db, content, test),
-        rewards: test ? testRewards(db, content, id, state) : rewards(db, content, id, state),
-        codes: Object.fromEntries(gifts.filter(g => g.code).map(g => [String(g.kind), String(g.code)])),
+        state, player: superuser ? { ...player, superuser } : player, content, subscription,
+        pendingPoints: Number(pending?.n ?? 0),
+        codes: Object.fromEntries(codes.map(g => [String(g.kind), String(g.code)])),
         config: {
-          today, day: test ? giftDay : day, campaignActive: live || superuser, testCodes: test,
-          drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl, startDate: cfg.start,
+          ...urls, today, day, campaignActive: live || superuser, openAccess: cfg.openAccess,
+          drawAt: cfg.drawAt, startDate: cfg.start,
           inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
         },
       };
@@ -148,72 +143,71 @@ export function api(
       const player = data.dev === true ? devPlayer(data.devId)
         : verifyTelegram(typeof data.initData === 'string' ? data.initData : '', cfg.botToken, now);
       if (!player) return fail(401, 'unauthorized');
-      const initial = transaction(db, () => {
-        register(db, content, player, data.ref, live);
-        return bootstrap(player.id);
-      });
-      return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: await withSubscription(initial) });
+      const verdict = await access.check(player.id);
+      if (!verdict.ok) return denied(verdict.reason);
+      transaction(db, () => register(db, content, player, data.ref, live));
+      return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: await bootstrap(player.id) });
     }
-    if (!['GET /api/bootstrap', 'GET /api/subscription', 'POST /api/event', 'POST /api/reward/claim', 'POST /api/reset'].includes(route))
-      return fail(404, 'not_found');
+    if (!['GET /api/bootstrap', 'GET /api/subscription', 'GET /api/leaderboard', 'GET /api/prizes',
+      'POST /api/event', 'POST /api/reset'].includes(route)) return fail(404, 'not_found');
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
     const id = bearer && verifySession(bearer, cfg.secret, now);
     if (!id || (!cfg.dev && id.startsWith('dev:')) || !loadGame(db, id, content)) return fail(401, 'unauthorized');
-    if (route === 'GET /api/bootstrap') return json(200, await withSubscription(bootstrap(id)));
-    const superuser = isSuper(id);
-    const eventRoute = route === 'POST /api/event';
-    const tap = eventRoute && (data.event as { type?: string } | null)?.type === 'tap';
-    if (!allow(`${tap ? 'tap' : route}:${id}`, tap ? 1100 : eventRoute ? 30 : 10, now)) return fail(429, 'rate_limited');
-    if (route === 'GET /api/subscription') return json(200, await reader.read(id));
+    if (route === 'GET /api/subscription') return json(200, await access.read(id));
+    const verdict = await access.check(id);
+    if (!verdict.ok) return denied(verdict.reason);
+    if (route === 'GET /api/bootstrap') return json(200, await bootstrap(id));
+    if (route === 'GET /api/leaderboard') return json(200, leaderboard(db, cfg.superusers, id));
+    if (route === 'GET /api/prizes') {
+      const mine = db.prepare('SELECT place,prize AS prizeId,code FROM prizes WHERE player=?').get(id) ?? null;
+      return json(200, { list: content.prizes, drawAt: cfg.drawAt, drawn: drawn(db), mine });
+    }
+    const superuser = cfg.superusers.includes(id);
     if (route === 'POST /api/reset') {
       if (!superuser) return fail(403, 'forbidden');
-      const fresh = transaction(db, () => {
+      transaction(db, () => {
         save(db, id, createInitialState(content));
         db.prepare('DELETE FROM test_claims WHERE player=?').run(id);
-        return bootstrap(id);
+        db.prepare('DELETE FROM points_ledger WHERE player=?').run(id);
+        db.prepare('DELETE FROM attempts WHERE player=?').run(id);
       });
-      return json(200, await withSubscription(fresh));
+      return json(200, await bootstrap(id));
     }
-    if (!live && !superuser) return fail(eventRoute ? 400 : 409, 'campaign_over');
-    if (!eventRoute) {
-      const rewardId = typeof data.reward === 'string' ? data.reward : data.kind;
-      if (!isReward(content, rewardId)) return fail(400, 'bad_reward');
-      const test = superuser || cfg.openAccess;
-      // Баллы — только тестовый обмен тестового аккаунта, даже в открытом режиме.
-      if (!superuser && content.rewards.find(reward => reward.id === rewardId)?.benefit?.type === 'points')
-        return fail(403, 'forbidden');
-      // Проверяем до транзакции: внешний запрос не должен держать базу заблокированной.
-      if (!(await eligible(id, superuser))) return fail(403, 'subscription_required');
-      const result = transaction(db, () => {
-        const state = loadGame(db, id, content)!.state;
-        const outcome = test ? testClaim(db, content, id, state, rewardId) : claim(db, content, id, state, rewardId);
-        if ('error' in outcome) return outcome;
-        save(db, id, outcome.state);
-        return {
-          code: outcome.code,
-          stock: stock(db, content, test),
-          state: outcome.state,
-          rewards: test ? testRewards(db, content, id, outcome.state) : rewards(db, content, id, outcome.state),
-        };
-      });
-      return json('error' in result ? 409 : 200, result);
-    }
-    const event = clientEvent(data.event, today, superuser || cfg.openAccess ? giftDay : day, content.quests[0]?.id ?? '', now);
+    if (!live && !superuser) return fail(400, 'campaign_over');
+    const event = clientEvent(data.event ?? data, today, now);
     if (!event) return fail(400, 'unknown_event');
-    const test = superuser || cfg.openAccess;
+    const type = event.type === 'tap' || event.type === 'throw' ? event.type : 'round';
+    const limit = type === 'tap' ? 1100 : type === 'throw' ? 200 : 30;
+    if (!allow(`${type}:${id}`, limit, now)) return fail(429, 'rate_limited');
+    let host: string | undefined;
+    if (type === 'tap') {
+      const row = db.prepare('SELECT host FROM referrals WHERE guest=? AND confirmed=0').get(id);
+      if (row) {
+        const { tapper } = loadGame(db, id, content)!.state;
+        const candidate = String(row.host);
+        if ((tapper.count + 1 >= content.referral.minTaps || tapper.doneDate)
+          && !superuser && !cfg.superusers.includes(candidate) && (await access.check(candidate)).ok) host = candidate;
+      }
+    }
     const response = transaction(db, () => {
-      const result = applyEvent(content, loadGame(db, id, content)!.state, event);
-      if (!result.ok) return { error: result.error };
-      save(db, id, result.state);
-      return {
-        state: result.state, result: result.result,
-        stock: stock(db, content, test),
-        rewards: test ? testRewards(db, content, id, result.state) : rewards(db, content, id, result.state),
-      } satisfies EventResponse;
+      const applied = applyEvent(content, loadGame(db, id, content)!.state, event);
+      if (!applied.ok) return { error: applied.error };
+      let { state, result } = applied;
+      if (event.type === 'roundStart') db.prepare(`INSERT INTO attempts VALUES(?,1)
+        ON CONFLICT(player) DO UPDATE SET total=total+1`).run(id);
+      if (result.tapperDone) record(db, id, result.pointsGained, 'tap', today, now);
+      if (host) {
+        const bonus = confirm(db, content, host, id, state, now);
+        if (bonus) {
+          state = bonus.state;
+          result.pointsGained += bonus.result.pointsGained;
+        }
+      }
+      save(db, id, state);
+      return { state, result };
     });
     json('error' in response ? 400 : 200, response);
   }
-
   return createServer((req, res) => {
     handle(req, res).catch(() => {
       console.error('HTTP request failed');

@@ -1,4 +1,29 @@
-body { margin: 0; background: #0a0812; color-scheme: dark; }
+:root {
+  color-scheme: dark;
+  --accent: #a855f7;
+  --lilac: #d7adff;
+  --line: #ffffff1f;
+  --surface: #1a1625cc;
+  --muted: #bbb5cd;
+  font: 16px/1.4 Medeo, system-ui, sans-serif;
+  color: #fafafa;
+  background: #0a0812;
+}
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100dvh; background: radial-gradient(ellipse at 50% 0%, #281642, transparent 70%) fixed }
+button, input { font: inherit; color: inherit; min-width: 0 }
+button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; border: 0; background: none; padding: 0 }
+button:disabled { cursor: default }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px }
+h1,h2,p { margin: 0 }
+h1,h2 { line-height: 1.15; letter-spacing: -.025em }
+h1 { font-size: 30px }
+h2 { font-size: 21px }
+p, small { color: var(--muted) }
+svg { width: 22px; height: auto; display: block; flex-shrink: 0 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
 .ny-gate {
   box-sizing: border-box;
   min-height: 100vh;

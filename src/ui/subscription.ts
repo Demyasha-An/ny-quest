@@ -3,15 +3,16 @@ import type { GameAdapter, Subscription } from '../adapter/types.ts';
 function describe(info: Subscription) {
   switch (info.status) {
     case 'disabled': return 'Для проверки подписки открой игру через Telegram.';
-    case 'unavailable': return 'Не удалось проверить подписку. Играть можно и без неё.';
+    case 'unavailable': return 'Не удалось проверить подписку.';
     case 'missing': return 'Подписка для этого аккаунта не найдена.';
     case 'inactive': return 'Подписка неактивна';
     case 'active': {
-      if (!info.expiresAt) return 'Подписка активна';
+      if (info.trial) return 'Пробный период';
+      if (!info.expiresAt) return 'Платная подписка активна';
       const date = new Date(info.expiresAt).toLocaleDateString('ru-RU', {
         day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Moscow',
       });
-      return `Активна до ${date}`;
+      return `Платная подписка до ${date}`;
     }
   }
 }

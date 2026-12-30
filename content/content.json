@@ -1,58 +1,15 @@
 {
-  "version": 7,
+  "version": 8,
   "title": "Игровой центр d3mvpn",
-  "arcadeOnly": true,
-  "quests": [],
-  "daily": [
-    { "day": 1, "sparks": 20 },
-    { "day": 2, "sparks": 25, "hint": "Каждые 100 нажатий на сферу дают 3 искры. Не обязательно делать всё за один день." },
-    { "day": 3, "sparks": 30 },
-    { "day": 4, "sparks": 30, "hint": "Поймай 10 огоньков за один раунд «Северного сияния», чтобы получить 30 искр." },
-    { "day": 5, "sparks": 40 },
-    { "day": 6, "sparks": 40, "hint": "Три победы подряд в битвах открывают приз в магазине." },
-    { "day": 7, "sparks": 50 },
-    { "day": 8, "sparks": 50 }
-  ],
-  "sparks": {
-    "newEnding": 25,
-    "repeatEnding": 10,
-    "questComplete": 100,
-    "streakBonus": 5,
-    "maxStreakBonusSteps": 5,
-    "referral": 30,
-    "invited": 50
-  },
-  "rewards": [
-    { "id": "click-three", "limit": 50, "benefit": {"type":"days","value":3}, "title": "Кликер · +3 дня", "description": "Продли действующую подписку на 3 дня без списания искр. Приз закрепляется за тобой только после нажатия «Забрать».", "price": 0, "icon": "⚡", "when": {"type":"clicker"}, "unlock": "Нажми на сферу 1 000 раз на главной. Прогресс сохраняется." },
-    { "id": "day", "limit": 200, "benefit": {"type":"days","value":1}, "title": "+1 день", "description": "Продли действующую подписку на сутки.", "price": 150, "icon": "📅" },
-    { "id": "three-days", "limit": 100, "benefit": {"type":"days","value":3}, "title": "+3 дня", "description": "Три дополнительных дня к действующей подписке.", "price": 400, "icon": "📆" },
-    { "id": "week", "limit": 50, "benefit": {"type":"days","value":7}, "title": "+7 дней", "description": "Продли действующую подписку на неделю.", "price": 800, "icon": "🗓️" },
-    { "id": "month", "limit": 10, "benefit": {"type":"days","value":30}, "title": "+30 дней", "description": "Добавь 30 дней к действующей подписке.", "price": 3000, "icon": "🌟" },
-    { "id": "devices", "limit": 50, "benefit": {"type":"devices","value":1}, "title": "+1 устройство", "description": "Подключи ещё один телефон, планшет или ноутбук к действующей подписке.", "price": 600, "icon": "📱" },
-    { "id": "points-10", "limit": 1000, "benefit": {"type":"points","value":10}, "title": "+10 баллов", "description": "Тестовый обмен. Баланс в кабинете не изменится.", "price": 200, "icon": "💎" },
-    { "id": "points-50", "limit": 1000, "benefit": {"type":"points","value":50}, "title": "+50 баллов", "description": "Тестовый обмен. Баланс в кабинете не изменится.", "price": 900, "icon": "💎" },
-    { "id": "duel-days", "limit": 30, "benefit": {"type":"days","value":3}, "title": "Приз дуэлянта · +3 дня", "description": "Три дня к действующей подписке без списания искр.", "price": 0, "icon": "🎖️", "when": { "type": "winStreak", "count": 3 }, "unlock": "Одержи три победы подряд в праздничных битвах." },
-    { "id": "cup", "limit": 1, "benefit": {"type":"days","value":90}, "title": "Кубок Нового года · +90 дней", "description": "Единственный приз на всю кампанию: 90 дней к действующей подписке.", "price": 0, "icon": "🏆", "when": { "type": "cupWin" }, "unlock": "Победи всех героев и выиграй кубок." }
-  ],
-  "achievements": [
-    { "id": "streak-3", "title": "Три дня подряд", "description": "Заходи в игру три дня подряд.", "icon": "🔥", "sparks": 40, "when": { "type": "streak", "days": 3 } },
-    { "id": "streak-7", "title": "Неделя вместе", "description": "Заходи в игру семь дней подряд.", "icon": "🕯️", "sparks": 150, "when": { "type": "streak", "days": 7 } },
-    { "id": "all-gifts", "title": "Все подарки", "description": "Получи подарки всех дней кампании.", "icon": "🎁", "sparks": 100, "when": { "type": "gifts", "days": 8 } },
-    { "id": "friend-1", "title": "Друг зовёт", "description": "Пригласи одного друга.", "icon": "🤝", "sparks": 50, "when": { "type": "referrals", "count": 1 } },
-    { "id": "friend-5", "title": "Агитатор", "description": "Пригласи пять друзей.", "icon": "📣", "sparks": 250, "when": { "type": "referrals", "count": 5 } },
-    { "id": "rich", "title": "Искромёт", "description": "Заработай 5000 искр суммарно.", "icon": "✨", "sparks": 150, "when": { "type": "earned", "sparks": 5000 } },
-    { "id": "duelist", "title": "Дуэлянт", "description": "Одержи первую победу в праздничной битве.", "icon": "❄️", "sparks": 50, "when": { "type": "duelWins", "count": 1 } },
-    { "id": "duel-streak-3", "title": "Серия из трёх", "description": "Одержи три победы подряд в праздничных битвах.", "icon": "🔥", "sparks": 100, "when": { "type": "winStreak", "count": 3 } },
-    { "id": "duel-streak-5", "title": "Непобедимый", "description": "Одержи пять побед подряд в праздничных битвах.", "icon": "⚡", "sparks": 200, "when": { "type": "winStreak", "count": 5 } },
-    { "id": "all-heroes", "title": "Покоритель героев", "description": "Победи всех героев праздничных битв.", "icon": "🎖️", "sparks": 500, "when": { "type": "heroWins", "count": 8 } },
-    { "id": "cup-win", "title": "Кубок Нового года", "description": "Выиграй кубок праздничных битв.", "icon": "🏆", "sparks": 300, "when": { "type": "cupWin" } },
-    { "id": "hero-elochik", "title": "Варежки ёлочника", "description": "Победи ёлочника в праздничной битве.", "icon": "🧤", "sparks": 100, "when": { "type": "heroWin", "hero": "elochik" } },
-    { "id": "hero-dvornik", "title": "Термос дворника", "description": "Победи дворника в праздничной битве.", "icon": "☕", "sparks": 100, "when": { "type": "heroWin", "hero": "dvornik" } },
-    { "id": "hero-chasovshik", "title": "Часы часовщика", "description": "Победи часовщика в праздничной битве.", "icon": "⏱️", "sparks": 100, "when": { "type": "heroWin", "hero": "chasovshik" } },
-    { "id": "hero-snezhok", "title": "Половник снеговика", "description": "Победи снеговика-сыщика в праздничной битве.", "icon": "🔍", "sparks": 100, "when": { "type": "heroWin", "hero": "snezhok" } },
-    { "id": "hero-dedmoroz", "title": "Мешок Деда Мороза", "description": "Победи Деда Мороза в праздничной битве.", "icon": "🎁", "sparks": 100, "when": { "type": "heroWin", "hero": "dedmoroz" } },
-    { "id": "hero-santa", "title": "Колокольчик Санты", "description": "Победи Санту в праздничной битве.", "icon": "🔔", "sparks": 100, "when": { "type": "heroWin", "hero": "santa" } },
-    { "id": "hero-prizrak", "title": "Простыня призрака", "description": "Победи призрака замка в праздничной битве.", "icon": "👻", "sparks": 100, "when": { "type": "heroWin", "hero": "prizrak" } },
-    { "id": "hero-dirizher", "title": "Палочка дирижёра", "description": "Победи дирижёра в праздничной битве.", "icon": "🎼", "sparks": 100, "when": { "type": "heroWin", "hero": "dirizher" } }
+  "tapper": { "goal": 1000, "points": 10 },
+  "game": { "attemptsPerDay": 3, "duration": 30, "gifts": 20, "cooldownMs": 450, "flightMs": 350, "catchRadius": { "x": 0.075, "y": 0.14 } },
+  "referral": { "inviter": 50, "invited": 20, "minTaps": 100, "maxFriends": 10 },
+  "prizes": [
+    { "id": "place-1", "places": [1, 1], "count": 1, "title": "6 месяцев Супер Подписки", "description": "Главный приз: полгода Супер Подписки.", "icon": "👑", "benefit": { "type": "subscription", "months": 6 } },
+    { "id": "place-2", "places": [2, 2], "count": 1, "title": "3 месяца Расширенной Подписки", "description": "Три месяца Расширенной Подписки.", "icon": "🥈", "benefit": { "type": "subscription", "months": 3 } },
+    { "id": "place-3", "places": [3, 3], "count": 1, "title": "1 месяц Расширенной Подписки", "description": "Один месяц Расширенной Подписки.", "icon": "🥉", "benefit": { "type": "subscription", "months": 1 } },
+    { "id": "places-4-6", "places": [4, 6], "count": 3, "title": "15 дней к подписке", "description": "Промокод на 15 дней к действующей подписке.", "icon": "🎁", "benefit": { "type": "days", "value": 15 } },
+    { "id": "places-7-10", "places": [7, 10], "count": 4, "title": "7 дней к подписке", "description": "Промокод на 7 дней к действующей подписке.", "icon": "🎄", "benefit": { "type": "days", "value": 7 } },
+    { "id": "places-11-20", "places": [11, 20], "count": 10, "title": "Скидка 30% на продление", "description": "Промокод на скидку 30% при продлении подписки.", "icon": "🎟️", "benefit": { "type": "discount", "percent": 30 } }
   ]
 }

@@ -37,6 +37,21 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   migrateCodes(db);
+  if (!db.prepare('PRAGMA table_info(referrals)').all().some(col => col.name === 'confirmed'))
+    db.exec('ALTER TABLE referrals ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS points_ledger(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL REFERENCES players(id),
+      delta INTEGER NOT NULL, reason TEXT NOT NULL, ref TEXT NOT NULL, created INTEGER NOT NULL,
+      credited INTEGER NOT NULL DEFAULT 0, UNIQUE(player,reason,ref)
+    );
+    CREATE TABLE IF NOT EXISTS prizes(
+      player TEXT PRIMARY KEY REFERENCES players(id), place INTEGER UNIQUE NOT NULL,
+      prize TEXT NOT NULL, code TEXT UNIQUE NOT NULL, FOREIGN KEY(code,prize) REFERENCES codes(code,kind)
+    );
+    CREATE TABLE IF NOT EXISTS attempts(player TEXT PRIMARY KEY REFERENCES players(id), total INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS referral_counts ON referrals(host, confirmed);
+  `);
   return db;
 }
 
@@ -110,7 +125,7 @@ export function save(db: DatabaseSync, id: string, state: GameState) {
 }
 
 // Called inside the session transaction. Starting the bot alone does not create a player.
-export function register(db: DatabaseSync, content: Content, player: Player, ref: unknown, active: boolean) {
+export function register(db: DatabaseSync, content: Content, player: Player, ref: unknown, _active: boolean) {
   const { id, name } = player;
   const pending = db.prepare('SELECT pending FROM chats WHERE id=?').get(id)?.pending;
   const exists = !!loadPlayer(db, id);
@@ -119,24 +134,37 @@ export function register(db: DatabaseSync, content: Content, player: Player, ref
     db.prepare('INSERT INTO players VALUES(?,?,?,?)')
       .run(id, name, randomBytes(9).toString('base64url'), JSON.stringify(createInitialState(content)));
   }
-  // До старта кампании приглашение не начисляется, но и не теряется: его обработает следующий вход.
-  if (!active) return;
   db.prepare('UPDATE chats SET pending=NULL WHERE id=?').run(id);
-  if (db.prepare('SELECT 1 FROM referrals WHERE guest=?').get(id)) return;
+  // Only the first registration can establish a referral, even before launch.
+  if (exists) return;
   // Telegram sends ref_<code>, while the bot stores just the 12-character code.
-  // Уже зарегистрированного игрока засчитывает только приглашение из бота, не параметр клиента.
-  const raw = pending || (exists ? null : ref);
+  const raw = pending || ref;
   if (typeof raw !== 'string') return;
   const code = /^(?:ref_)?([\w-]{12})$/.exec(raw)?.[1];
   if (!code) return;
   const host = db.prepare('SELECT id FROM players WHERE ref=? AND id<>?').get(code, id);
   if (!host) return;
   const hostId = String(host.id);
-  const result = applyEvent(content, loadGame(db, hostId, content)!.state, { type: 'referral' });
-  if (!result.ok) throw new Error('Referral failed');
-  db.prepare('INSERT INTO referrals VALUES(?,?)').run(id, hostId);
-  save(db, hostId, result.state);
-  // Приглашённый тоже получает бонус: приглашение выгодно обеим сторонам.
-  const guest = applyEvent(content, loadGame(db, id, content)!.state, { type: 'invited' });
-  if (guest.ok) save(db, id, guest.state);
+  db.prepare('INSERT INTO referrals(guest,host,confirmed) VALUES(?,?,0)').run(id, hostId);
+}
+
+export function record(db: DatabaseSync, player: string, delta: number, reason: string, ref: string, now: number) {
+  db.prepare('INSERT INTO points_ledger(player,delta,reason,ref,created) VALUES(?,?,?,?,?)')
+    .run(player, delta, reason, ref, now);
+}
+
+// Called only inside the event transaction, after checking eligibility outside the lock.
+export function confirm(db: DatabaseSync, content: Content, host: string, guest: string, state: GameState, now: number) {
+  if (state.tapper.count < content.referral.minTaps && !state.tapper.doneDate) return null;
+  const count = db.prepare('SELECT count(*) n FROM referrals WHERE host=? AND confirmed=1').get(host)!;
+  if (Number(count.n) >= content.referral.maxFriends) return null;
+  const changed = db.prepare('UPDATE referrals SET confirmed=1 WHERE guest=? AND host=? AND confirmed=0').run(guest, host);
+  if (!changed.changes) return null;
+  const inviter = applyEvent(content, loadGame(db, host, content)!.state, { type: 'referral' });
+  const invited = applyEvent(content, state, { type: 'invited' });
+  if (!inviter.ok || !invited.ok) throw new Error('Referral failed');
+  save(db, host, inviter.state);
+  record(db, host, inviter.result.pointsGained, 'referral', guest, now);
+  record(db, guest, invited.result.pointsGained, 'invited', host, now);
+  return invited;
 }

@@ -7,3 +7,4 @@ dist/
 node_modules/
 .git/
 content/quests/
+tests/

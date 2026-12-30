@@ -34,9 +34,8 @@ function fakeApi(): FakeApi {
     async send() {
       return {} as never;
     },
-    async claim() {
-      return { code: 'X', state: {} as never, rewards: {} };
-    },
+    async leaderboard() { return { me: null, top: [], total: 0 }; },
+    async prizes() { return { list: [], drawAt: '', drawn: false, mine: null }; },
     async reset() {
       return {} as never;
     },

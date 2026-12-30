@@ -41,13 +41,13 @@ test('Rezeis: fixed dev binding, GET only, no redirect or sensitive data in resp
   let call: { url: string; init: RequestInit } | undefined;
   const result = await subscription(cfg, 'dev:multi', async (url, init) => {
     call = { url, init };
-    return Response.json({ status: 'LIMITED', startedAt: null, expiresAt: null, url: 'private', configUrl: 'private' });
+    return Response.json({ status: 'LIMITED', isTrial: false, startedAt: null, expiresAt: null, url: 'private', configUrl: 'private' });
   });
   assert.equal(call?.url, 'https://panel.example.org/api/internal/user/subscription?telegramId=12345');
   assert.equal(call?.init.method, 'GET');
   assert.equal(call?.init.redirect, 'error');
   assert.equal(new Headers(call?.init.headers).get('authorization'), 'Bearer test-only');
-  assert.deepEqual(result, { status: 'active', expiresAt: null });
+  assert.deepEqual(result, { status: 'active', trial: false, expiresAt: null });
 });
 
 test('Rezeis: bounds on start and expiry, absent subscription, verified numeric identity', async () => {
@@ -60,10 +60,10 @@ test('Rezeis: bounds on start and expiry, absent subscription, verified numeric 
     let path = '';
     const result = await subscription(cfg, '456', async url => {
       path = url;
-      return Response.json({ status, startedAt, expiresAt });
+      return Response.json({ status, isTrial: false, startedAt, expiresAt });
     });
     assert.ok(path.endsWith('?telegramId=456'));
-    assert.deepEqual(result, { status: expected, expiresAt });
+    assert.deepEqual(result, { status: expected, trial: false, expiresAt });
   }
   for (const res of [Response.json(null), new Response(''), new Response(null, { status: 404 })])
     assert.deepEqual(await subscription(cfg, '456', async () => res), { status: 'missing' });
@@ -72,7 +72,7 @@ test('Rezeis: bounds on start and expiry, absent subscription, verified numeric 
 test('Rezeis: reader caches verdicts for a minute, retries failures, production fails closed', async () => {
   let calls = 0;
   let now = 0;
-  const request = async () => { calls += 1; return Response.json({ status: 'ACTIVE', startedAt: null, expiresAt: null }); };
+  const request = async () => { calls += 1; return Response.json({ status: 'ACTIVE', isTrial: false, startedAt: null, expiresAt: null }); };
   const reader = createSubscriptionReader(cfg, request, () => now);
   assert.equal(reader.enforced, true);
   assert.equal((await reader.read('12345')).status, 'active');

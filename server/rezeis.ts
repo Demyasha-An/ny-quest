@@ -9,7 +9,7 @@ function timestamp(value: unknown): number | null {
   return Date.parse(value);
 }
 
-async function lookup(origin: string, key: string, telegramId: string, request: Request): Promise<Subscription> {
+async function lookup(origin: string, key: string, telegramId: string, request: Request, clock: () => number): Promise<Subscription> {
   const response = await request(`${origin}/api/internal/user/subscription?telegramId=${telegramId}`, {
     method: 'GET', redirect: 'error', signal: AbortSignal.timeout(4500),
     headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
@@ -21,25 +21,25 @@ async function lookup(origin: string, key: string, telegramId: string, request: 
   const info: unknown = text.trim() ? JSON.parse(text) : null;
   if (info === null) return { status: 'missing' };
   if (typeof info !== 'object' || !('status' in info) || typeof info.status !== 'string'
-    || !('startedAt' in info) || !('expiresAt' in info)) return { status: 'unavailable' };
-  const start = timestamp(info.startedAt);
+    || !('expiresAt' in info) || !('isTrial' in info) || typeof info.isTrial !== 'boolean') return { status: 'unavailable' };
+  const start = timestamp('startedAt' in info ? info.startedAt : null);
   const end = timestamp(info.expiresAt);
-  const now = Date.now();
+  const now = clock();
   const active = (info.status === 'ACTIVE' || info.status === 'LIMITED')
     && (start === null || start <= now) && (end === null || now < end);
   // Возвращаем только разрешённые поля, никогда не отдаём configUrl и токены.
-  return { status: active ? 'active' : 'inactive', expiresAt: end === null ? null : new Date(end).toISOString() };
+  return { status: active && !info.isTrial ? 'active' : 'inactive', trial: info.isTrial, expiresAt: end === null ? null : new Date(end).toISOString() };
 }
 
 /** Никаких запросов по произвольному devId: локальная привязка задаётся только на сервере. */
-export async function subscription(cfg: Config, player: string, request: Request = fetch): Promise<Subscription> {
+export async function subscription(cfg: Config, player: string, request: Request = fetch, clock = Date.now): Promise<Subscription> {
   const { origin, key, previewId } = cfg.rezeis;
   const telegramId = cfg.dev && player === 'dev:multi' ? previewId : player;
   if (!origin || !key || !/^[1-9]\d{0,15}$/.test(telegramId) || !Number.isSafeInteger(Number(telegramId)))
     return { status: 'disabled' };
 
   try {
-    return await lookup(origin, key, telegramId, request);
+    return await lookup(origin, key, telegramId, request, clock);
   } catch {
     // В сообщении об ошибке могут быть заголовки и персональные данные.
     return { status: 'unavailable' };
@@ -55,10 +55,12 @@ export function createSubscriptionReader(cfg: Config, request: Request = fetch, 
   const enforced = !cfg.dev || Boolean(cfg.rezeis.origin && cfg.rezeis.key);
   return {
     enforced,
-    async read(player: string): Promise<Subscription> {
+    async read(player: string, fresh = false): Promise<Subscription> {
+      if (fresh) cache.delete(player);
       const hit = cache.get(player);
-      if (hit && now() - hit.at < 60_000) return hit.info;
-      const info = await subscription(cfg, player, request);
+      if (hit && now() - hit.at < 60_000 && (hit.info.status !== 'active'
+        || hit.info.expiresAt === null || Date.parse(hit.info.expiresAt) > now())) return hit.info;
+      const info = await subscription(cfg, player, request, now);
       // Сбой не кэшируем: следующая попытка повторит проверку.
       if (info.status !== 'unavailable' && info.status !== 'disabled') cache.set(player, { at: now(), info });
       return info;

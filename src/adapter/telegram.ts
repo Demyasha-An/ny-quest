@@ -62,9 +62,8 @@ export function createTelegramAdapter(api: ApiClient, win: TelegramWindow): Game
     send(event: GameEvent) {
       return api.send(event);
     },
-    claim(kind) {
-      return api.claim(kind);
-    },
+    leaderboard: () => api.leaderboard(),
+    prizes: () => api.prizes(),
     reset() {
       return api.reset();
     },
@@ -74,7 +73,8 @@ export function createTelegramAdapter(api: ApiClient, win: TelegramWindow): Game
       else win.open?.(link, '_blank', 'noopener');
     },
     openUrl(url) {
-      if (webApp?.openLink) webApp.openLink(url);
+      if (url.startsWith('https://t.me/') && webApp?.openTelegramLink) webApp.openTelegramLink(url);
+      else if (webApp?.openLink) webApp.openLink(url);
       else win.open?.(url, '_blank', 'noopener');
     },
   };

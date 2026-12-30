@@ -3,10 +3,11 @@
 // Логин и пароль администратора запрашиваются на месте и нигде не сохраняются.
 //
 // Примеры:
-//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --count 300 --type DEVICES --value 1
-//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27D --count 150 --type DURATION --value 1
+//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --count 10 --type PURCHASE_DISCOUNT --value 30
+//   node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27D --count 3 --type DURATION --value 15
 //
-// Только DURATION (дни) и DEVICES (устройства). Баллы не являются промокодами.
+// Только DURATION (дни) и PURCHASE_DISCOUNT (проценты). Баллы не являются промокодами.
+// Коды SUBSCRIPTION для первых трёх мест создаются вручную в панели со снимком тарифа.
 //
 // Готовые коды пишутся в файл, по одному на строку. Загрузите его в админке игры
 // под тем же id награды, для которой пул создан.
@@ -20,7 +21,7 @@ function arg(name, fallback) {
   return index > -1 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
 }
 
-const TYPES = ['DURATION', 'DEVICES'];
+const TYPES = ['DURATION', 'PURCHASE_DISCOUNT'];
 
 const panel = arg('panel', '').replace(/\/+$/, '');
 const prefix = arg('prefix', 'NY');
@@ -38,8 +39,9 @@ if (!TYPES.includes(type)) {
   console.error(`--type должен быть одним из: ${TYPES.join(', ')}`);
   process.exit(2);
 }
-if (!Number.isInteger(value) || value < 1 || value > 1_000_000) {
-  console.error('--value: целое от 1 до 1000000');
+const max = type === 'PURCHASE_DISCOUNT' ? 100 : 1_000_000;
+if (!Number.isInteger(value) || value < 1 || value > max) {
+  console.error(`--value: целое от 1 до ${max}`);
   process.exit(2);
 }
 if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) {

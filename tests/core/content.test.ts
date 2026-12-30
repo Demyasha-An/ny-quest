@@ -1,79 +1,72 @@
-import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateContent } from '../../src/core/index.ts';
+import assert from 'node:assert/strict';
+import { createInitialState, migrateState, validateContent } from '../../src/core/index.ts';
 import type { Content } from '../../src/core/index.ts';
-import { content, demo } from './fixture.ts';
+import { content } from './fixture.ts';
 
-test('набор квестов валиден и тексты укладываются в рекомендованные лимиты', () => {
+test('набор валиден', () => {
   assert.deepEqual(validateContent(content), []);
-  for (const quest of content.quests) {
-    assert.ok(quest.description.length <= 200);
-    for (const scene of quest.scenes) {
-      assert.ok(scene.text.length <= 350, `${quest.id}/${scene.id}`);
-      for (const choice of scene.choices) {
-        assert.ok(choice.label.length <= 60, `${quest.id}/${choice.id}`);
-        assert.ok(choice.sparks >= 10 && choice.sparks <= 15);
-      }
-    }
-    for (const ending of quest.endings) assert.ok(ending.text.length <= 300, `${quest.id}/${ending.id}`);
-  }
-  assert.deepEqual(content.daily.filter(gift => gift.hint).map(gift => gift.day), [2, 4, 6]);
+  assert.equal(content.prizes.reduce((sum, prize) => sum + prize.count, 0), 20);
 });
 
-test('демо-контент валиден', () => {
-  assert.deepEqual(validateContent(demo), []);
-});
-
-const invalid: Record<string, [Content, (c: Content) => void]> = {
-  'дубль id сцены': [demo, c => { c.quests[0]!.scenes[1]!.id = 'one'; }],
-  'неизвестный next': [demo, c => { c.quests[0]!.scenes[0]!.choices[0]!.next = 'missing'; }],
-  'нет start': [demo, c => { c.quests[0]!.start = 'missing'; }],
-  'сцена с одним выбором': [demo, c => { c.quests[1]!.scenes[0]!.choices = [c.quests[1]!.scenes[0]!.choices[0]!]; }],
-  'дни подарков не подряд': [demo, c => { c.daily.splice(0, 1); }],
-  'тупик': [demo, c => {
-    for (const choice of c.quests[0]!.scenes[1]!.choices) if (!choice.secretStep) choice.requires = { wit: 99 };
-  }],
-  'недостижимая концовка': [demo, c => {
-    c.quests[0]!.scenes[1]!.choices.find(choice => choice.next === 'first_good')!.requires = { wit: 99 };
-  }],
-  'секретная концовка без цепочки': [demo, c => {
-    delete c.quests[0]!.scenes[1]!.choices.find(choice => choice.next === 'first_secret')!.requires;
-  }],
-  'повтор id концовки между квестами': [demo, c => { c.quests[1]!.endings[0]!.id = 'first_good'; }],
-  'длинный текст': [demo, c => { c.quests[0]!.scenes[0]!.text = 'а'.repeat(401); }],
-  'плохой id': [demo, c => { c.quests[0]!.scenes[0]!.id = 'One'; }],
-  'неизвестный показатель': [demo, c => {
-    (c.quests[0]!.scenes[0]!.choices[0]!.effects as Record<string, number>).luck = 2;
-  }],
-  'нулевая цена награды': [demo, c => { c.rewards[0]!.price = 0; }],
-  'повторный id награды': [demo, c => { c.rewards[1]!.id = c.rewards[0]!.id; }],
-  'награда без лимита': [demo, c => { delete (c.rewards[0] as { limit?: number }).limit; }],
-  'две награды на 90 дней': [demo, c => {
-    c.rewards[1]!.benefit = { type: 'days', value: 90 };
-    c.rewards[2]!.benefit = { type: 'days', value: 90 };
-  }],
-  'больше 12 наград': [demo, c => {
-    for (let i = c.rewards.length; i < 13; i++) c.rewards.push({ ...c.rewards[0]!, id: `reward-${i}` });
-  }],
-  'неизвестный when.type': [demo, c => {
-    (c.achievements[0]!.when as unknown as { type: string }).type = 'unknown';
-  }],
-  'questEndings на несуществующий квест': [demo, c => {
-    const when = c.achievements[1]!.when;
-    if (when.type === 'questEndings') when.quest = 'missing';
-  }],
-  'пропуск звена цепочки': [content, c => {
-    delete c.quests[0]!.scenes[1]!.choices.find(choice => choice.secretStep === 2)!.requires;
-  }],
-  'секретная концовка не требует всю цепочку': [content, c => {
-    c.quests[0]!.scenes[4]!.choices.find(choice => choice.next === 'secret')!.requires = { secret: 1 };
-  }],
+const invalid: Record<string, (c: Content) => void> = {
+  'цель тапалки': c => { c.tapper.goal = 0; },
+  'баллы за цель': c => { c.tapper.points = 0; },
+  'попытки в сутки': c => { c.game.attemptsPerDay = 11; },
+  'длительность': c => { c.game.duration = 5; },
+  'подарки': c => { c.game.gifts = 0; },
+  'интервал бросков': c => { c.game.cooldownMs = 10; },
+  'время полёта': c => { c.game.flightMs = 5000; },
+  'зона поимки': c => { c.game.catchRadius.x = 2; },
+  'баллы за друга': c => { c.referral.inviter = 0; },
+  'нет призов': c => { c.prizes = []; },
+  'повторный id приза': c => { c.prizes[1]!.id = c.prizes[0]!.id; },
+  'пересечение мест': c => { c.prizes[1]!.places = [1, 2]; },
+  'число кодов не равно числу мест': c => { c.prizes[3]!.count = 5; },
+  'неизвестный тип награды': c => { (c.prizes[0]!.benefit as { type: string }).type = 'traffic'; },
+  'процент скидки': c => { (c.prizes[5]!.benefit as { percent: number }).percent = 101; },
 };
 
-for (const [name, [base, change]] of Object.entries(invalid)) {
+for (const [name, change] of Object.entries(invalid)) {
   test(`ошибка контента: ${name}`, () => {
-    const copy = structuredClone(base);
+    const copy = structuredClone(content);
     change(copy);
     assert.ok(validateContent(copy).length > 0, name);
   });
 }
+
+test('состояние прошлой версии: квесты и искры отброшены, баллы и рефералы сохранены', () => {
+  const old = {
+    contentVersion: 5, questId: 'tower', sceneId: 'market', sparks: 480, earned: 900, endings: ['secret'],
+    achievements: ['first-secret'], referrals: 3, clicker: { date: '2026-12-30', count: 400, unlocked: false },
+  };
+  assert.deepEqual(migrateState(content, old), { ...createInitialState(content), referrals: 3 });
+  assert.equal(migrateState(content, 'broken').points, 0);
+});
+
+test('миграция чинит неверные поля и сохраняет текущие', () => {
+  const current = {
+    contentVersion: 8, points: 70, referrals: 2,
+    tapper: { date: '2027-01-02', count: 5000, lastTap: 123, doneDate: '2027-01-02' },
+    game: {
+      date: '2027-01-02', attempts: 9, best: { catches: 12, at: 777 },
+      round: { seed: 0, started: 1, date: '2027-01-02', gifts: 99, lastThrow: 5, catches: 99 },
+    },
+  };
+  const state = migrateState(content, current);
+  assert.equal(state.tapper.count, content.tapper.goal);
+  assert.equal(state.game.attempts, content.game.attemptsPerDay);
+  assert.deepEqual(state.game.best, { catches: 12, at: 777 });
+  assert.equal(state.game.round, null);
+  assert.equal(state.points, 70);
+  const zero = migrateState(content, { game: { best: { catches: 0, at: 500 } } });
+  assert.deepEqual(zero.game.best, { catches: 0, at: 500 });
+  assert.equal(migrateState(content, { game: { best: { catches: 3, at: 0 } } }).game.best, null);
+  assert.equal(migrateState(content, { game: { best: { catches: -1, at: 5 } } }).game.best, null);
+  const active = migrateState(content, {
+    ...current,
+    game: { ...current.game, round: { seed: 5, started: 100, date: '2027-01-02', gifts: 99, lastThrow: 5, catches: 7 } },
+  });
+  assert.deepEqual(active.game.round, { seed: 5, started: 100, date: '2027-01-02', gifts: content.game.gifts, lastThrow: 5, catches: 7 });
+  assert.equal(migrateState(content, { points: -5 }).points, 0);
+});

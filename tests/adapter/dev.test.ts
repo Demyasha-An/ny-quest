@@ -1,66 +1,51 @@
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDevAdapter } from '../../src/adapter/dev.ts';
-import { demo } from '../core/fixture.ts';
+import { loadContent } from '../../server/content.ts';
+import { targetsFor } from '../../src/core/targets.ts';
 
-test('dev-адаптер проходит квест и выдаёт награду один раз', async () => {
-  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
-
-  const start = await adapter.bootstrap();
-  assert.equal(start.state.questId, null);
-  assert.equal(start.state.sparks, 0);
-  assert.deepEqual(start.rewards, { cheap: 'locked', expensive: 'locked', trophy: 'locked' });
-  assert.equal(start.config.today, '2027-01-01');
-
-  await adapter.send({ type: 'start', questId: 'first' });
-  await adapter.send({ type: 'choose', choiceId: 'kind' });
-  const finish = await adapter.send({ type: 'choose', choiceId: 'secret' });
-
-  assert.equal(finish.result.finished, true);
-  assert.equal(finish.result.newEnding, true);
-  assert.equal(finish.result.ending?.id, 'first_secret');
-  assert.equal(finish.result.unlockedQuest, 'second');
-  assert.equal(finish.state.sparks, 12 + 10 + 80 + 25 + 20);
-  assert.equal(finish.state.sceneId, null);
-  assert.deepEqual(finish.rewards, { cheap: 'available', expensive: 'locked', trophy: 'locked' });
-
-  const claimed = await adapter.claim('cheap');
-  assert.match(claimed.code, /^DEV-CHEAP-/);
-  assert.equal(claimed.state.sparks, finish.state.sparks - 100);
-  assert.equal(claimed.rewards.cheap, 'claimed');
-  assert.equal(claimed.rewards.expensive, 'locked');
-
-  const after = await adapter.bootstrap();
-  assert.equal(after.rewards.cheap, 'claimed');
-  assert.equal(after.codes?.cheap, claimed.code);
-
-  await assert.rejects(adapter.claim('cheap'), /already_claimed/);
-  await assert.rejects(adapter.claim('expensive'), /not_enough_sparks/);
-  await assert.rejects(adapter.claim('unknown'), /unknown_reward/);
+test('local adapter owns state, clock and round seed; provides ranking, prizes and reset', async () => {
+  const content = loadContent();
+  content.tapper.goal = 1;
+  let now = Date.parse('2027-01-01T10:00:00Z');
+  const adapter = createDevAdapter({ content, clock: () => now });
+  const input = { date: '', now: 0 };
+  await adapter.send({ type: 'tap', ...input });
+  assert.equal((await adapter.bootstrap()).pendingPoints, content.tapper.points);
+  const { state } = await adapter.send({ type: 'roundStart', seed: -1, ...input });
+  const seed = state.game.round!.seed;
+  assert.ok(seed > 0);
+  assert.equal(state.game.round!.catches, 0);
+  state.game.round!.catches = 2;
+  now += content.game.duration * 1000;
+  await adapter.send({ type: 'roundFinish', seed, ...input });
+  assert.equal((await adapter.leaderboard()).me?.catches, 0);
+  assert.deepEqual((await adapter.prizes()).list, content.prizes);
+  assert.equal((await adapter.subscription()).status, 'disabled');
+  await assert.rejects(adapter.send({ type: 'referral' }), /unknown_event/);
+  assert.equal((await adapter.reset!()).pendingPoints, 0);
+  assert.equal((await adapter.leaderboard()).total, 0);
 });
 
-test('dev-адаптер отклоняет неизвестный выбор, закрытый квест и повторный подарок дня', async () => {
-  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
-  await assert.rejects(adapter.send({ type: 'start', questId: 'second' }), /quest_locked/);
-  await adapter.send({ type: 'start', questId: 'first' });
-  await assert.rejects(adapter.send({ type: 'choose', choiceId: 'нет' }), /unknown_choice/);
-
-  const gift = await adapter.send({ type: 'claimDaily', date: '2027-01-01', day: 1 });
-  assert.equal(gift.result.gift?.sparks, 20);
-  assert.equal(gift.state.sparks, 20);
-  await assert.rejects(adapter.send({ type: 'claimDaily', date: '2027-01-01', day: 1 }), /already_claimed/);
-});
-
-test('dev-адаптер сбрасывает прогресс', async () => {
-  const adapter = createDevAdapter({ content: demo, today: '2027-01-01' });
-  await adapter.send({ type: 'start', questId: 'first' });
-  await adapter.send({ type: 'choose', choiceId: 'kind' });
-  await adapter.send({ type: 'choose', choiceId: 'secret' });
-  await adapter.claim('cheap');
-
-  const fresh = await adapter.reset?.();
-  assert.equal(fresh?.state.sparks, 0);
-  assert.deepEqual(fresh?.state.endings, []);
-  assert.deepEqual(fresh?.rewards, { cheap: 'locked', expensive: 'locked', trophy: 'locked' });
-  assert.equal(fresh?.codes, undefined);
+test('local throws use chimney opening time at landing and report the chimney ID', async () => {
+  const content = loadContent();
+  const { duration, flightMs } = content.game;
+  const start = Date.parse('2027-01-01T10:00:00Z');
+  let now = start;
+  const adapter = createDevAdapter({ content, clock: () => now });
+  const input = { date: '', now: 0 };
+  const { state } = await adapter.send({ type: 'roundStart', seed: -1, ...input });
+  const seed = state.game.round!.seed;
+  for (const open of [false, true]) {
+    let time = (now - start) / 1000;
+    while (time < duration && targetsFor(seed, time + flightMs / 1000, duration)[0]!.open !== open) time += 0.5;
+    assert.ok(time + flightMs / 1000 < duration);
+    now = start + time * 1000;
+    const target = targetsFor(seed, time + flightMs / 1000, duration)[0]!;
+    // Aim left of centre so a neighbouring open chimney cannot catch a missed gift.
+    const shot = await adapter.send({ ...input, type: 'throw', seed, time, x: target.x - 0.02, y: target.y });
+    assert.equal(shot.result.game?.chimneyId, open ? 0 : null);
+    assert.equal(shot.state.game.round?.catches, Number(open));
+    now += content.game.cooldownMs;
+  }
 });

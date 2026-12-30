@@ -25,9 +25,8 @@ export function createServerDevAdapter(api: ApiClient, devId: string): GameAdapt
     send(event) {
       return api.send(event);
     },
-    claim(kind) {
-      return api.claim(kind);
-    },
+    leaderboard: () => api.leaderboard(),
+    prizes: () => api.prizes(),
     reset() {
       return api.reset();
     },
