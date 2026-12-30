@@ -117,9 +117,9 @@ header .balance { justify-self: end }
 .podium .place-3 .gift { width: 78% }
 .podium .mine .gift { filter: drop-shadow(0 0 9px var(--accent)) drop-shadow(0 0 18px #a855f766) }
 .podium .mine b { border-color: var(--accent) }
-.copy { display: flex; gap: 6px }
-.copy input { flex: 1; background: #0a08127a; border: 1px solid var(--line); border-radius: 12px; padding: 10px }
-.copy button { flex-shrink: 0; font-size: 13px }
+.copy { display: flex; flex-wrap: wrap; gap: 6px }
+.copy input { flex: 1 1 140px; background: #0a08127a; border: 1px solid var(--line); border-radius: 12px; padding: 10px }
+.copy button { flex: 1 0 auto; font-size: 13px }
 @media (min-width: 800px) {
   .layout:has(.home) { max-width: 932px }
   .home { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: clamp(24px, 9vh, 120px) }
