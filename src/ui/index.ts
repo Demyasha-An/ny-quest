@@ -462,6 +462,13 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     }
     if (cupBlock.childElementCount) body.append(cupBlock);
 
+    if (config.inviteUrl) {
+      body.append(el('section', 'card friends',
+        el('h2', '', t.challengeFriend),
+        el('p', '', t.friendBonus(content.sparks.invited, content.sparks.referral)),
+        button(t.share, () => share(t.challengeText), 'secondary wide', '↗')));
+    }
+
     body.append(button(t.toQuests, () => render('hub'), 'link'));
   }
 
@@ -503,6 +510,9 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
         () => send({ type: 'duel', heroId: againHeroId, mode: battle.mode, date: config.today }), 'primary', '⚔️');
       again.disabled = state.sparks < price;
       wrap.append(el('div', 'pair', again, button(t.toBattles, () => render('battles'), 'secondary')));
+      if (config.inviteUrl) {
+        wrap.append(button(t.challengeFriend, () => share(t.challengeText), 'secondary wide', '↗'));
+      }
       body.append(wrap);
       return;
     }

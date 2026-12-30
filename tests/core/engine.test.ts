@@ -231,6 +231,15 @@ test('достижение за заработок: не раньше порог
   assert.deepEqual(second.state.achievements, ['first-ending', 'rich']);
 });
 
+test('приглашённый друг получает бонус', () => {
+  const invited = send(initial, { type: 'invited' });
+  assert.equal(invited.result.sparksGained, demo.sparks.invited);
+  assert.equal(invited.state.sparks, demo.sparks.invited);
+  assert.equal(invited.state.earned, demo.sparks.invited);
+  // Счётчик приглашений у приглашённого не растёт: его считает сервер у пригласившего.
+  assert.equal(invited.state.referrals, 0);
+});
+
 test('подарки: календарная серия, предел бонуса и сброс', () => {
   let state = createInitialState(content);
   const dates = ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01',

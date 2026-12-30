@@ -32,17 +32,22 @@ export function adminPage(db: DatabaseSync, content: Content, hidden: readonly s
     : 'SELECT count(*) n FROM referrals';
   const stats = db.prepare(`SELECT count(*) players,
     count(*) FILTER(WHERE json_array_length(state,'$.endings')>0) finished,
+    count(*) FILTER(WHERE json_extract(state,'$.battle.wins')>0) duelists,
+    coalesce(sum(json_extract(state,'$.battle.wins')),0) wins,
+    count(*) FILTER(WHERE json_extract(state,'$.battle.cup')=1) cups,
     (${invited}) invited FROM players${where}`).get(...hidden, ...hidden)!;
   const pools = content.rewards.map(reward => {
     const row = db.prepare(`SELECT (SELECT count(*) FROM codes WHERE kind=?) total,
       (SELECT count(*) FROM gifts WHERE kind=?) issued`).get(reward.id, reward.id)!;
-    return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}</li>`;
+    const empty = Number(row.total) === 0 ? ' — пул пуст, загрузите коды' : '';
+    return `<li>${escape(reward.title)} (${reward.id}): выдано ${row.issued} из ${row.total}${empty}</li>`;
   });
   const options = content.rewards.map(reward =>
     `<option value="${escape(reward.id)}">${escape(reward.title)} — ${reward.price} искр</option>`).join('');
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Статистика</title>
     <h1>Спаси Новый год</h1>
     <p>Игроков: ${stats.players}. Нашли концовку: ${stats.finished}. Приглашено: ${stats.invited}.</p>
+    <p>Победили в поединке: ${stats.duelists}. Побед в поединках: ${stats.wins}. Кубков: ${stats.cups}.</p>
     <ul>${pools.join('')}</ul><a id="csv">Скачать CSV</a>
     <h2>Загрузка промокодов</h2>
     <form><select name="kind">${options}</select>
@@ -72,8 +77,10 @@ export function exportCsv(db: DatabaseSync, content: Content, hidden: readonly s
   const columns = ids.map(id => `EXISTS(SELECT 1 FROM gifts WHERE player=id AND kind='${id}') AS "${id}"`).join(',');
   const rows = db.prepare(`SELECT id, json_extract(state,'$.sparks') sparks,
     json_extract(state,'$.runs') runs, json_array_length(state,'$.endings') endings,
+    coalesce(json_array_length(state,'$.achievements'),0) achievements,
+    coalesce(json_extract(state,'$.battle.wins'),0) wins,
     json_extract(state,'$.referrals') referrals, ${columns}
     FROM players${where} ORDER BY id`).all(...hidden);
-  return [['id', 'sparks', 'runs', 'endings', 'referrals', ...ids].join(','),
+  return [['id', 'sparks', 'runs', 'endings', 'achievements', 'wins', 'referrals', ...ids].join(','),
     ...rows.map(row => Object.values(row).join(','))].join('\r\n');
 }

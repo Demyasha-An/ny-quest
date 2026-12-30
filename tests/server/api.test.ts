@@ -157,13 +157,17 @@ test('Referral only on first registration, never self or client event', async t 
   await s.login('existing', ref);
   assert.equal((await s.bootstrap(host.token)).state.referrals, 0);
   await s.login('guest', `ref_${ref}`);
-  await s.login('guest', ref);
+  const guest = await s.login('guest', ref);
   await s.event(host.token, { type: 'referral' }, 400);
+  await s.event(host.token, { type: 'invited' }, 400);
   const { state } = await s.bootstrap(host.token);
   assert.equal(state.referrals, 1);
   // 30 за приглашение и 50 за достижение.
   assert.equal(state.sparks, content.sparks.referral + content.achievements.find(a => a.id === 'friend-1')!.sparks);
   assert.deepEqual(state.achievements, ['friend-1']);
+  // Приглашённый получает свой бонус один раз: повторный вход его не повторяет.
+  assert.equal(guest.bootstrap.state.sparks, content.sparks.invited);
+  assert.equal((await s.bootstrap(guest.token)).state.sparks, content.sparks.invited);
 });
 
 test('Приглашение, полученное до старта кампании, начисляется после старта', async t => {
@@ -279,7 +283,7 @@ test('Тестовый аккаунт играет до старта, получ
   assert.match(page, /\(secret\): выдано 0 из 1/);
   assert.match(page, /Игроков: 0/);
   const csv = await (await s.http(`/admin/export.csv?token=${s.cfg.adminToken}`)).text();
-  assert.equal(csv.trim(), 'id,sparks,runs,endings,referrals,basic,secret');
+  assert.equal(csv.trim(), 'id,sparks,runs,endings,achievements,wins,referrals,basic,secret');
 
   const other = await s.login('one');
   assert.equal(other.bootstrap.player.superuser, undefined);

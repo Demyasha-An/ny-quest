@@ -136,4 +136,7 @@ export function register(db: DatabaseSync, content: Content, player: Player, ref
   if (!result.ok) throw new Error('Referral failed');
   db.prepare('INSERT INTO referrals VALUES(?,?)').run(id, hostId);
   save(db, hostId, result.state);
+  // Приглашённый тоже получает бонус: приглашение выгодно обеим сторонам.
+  const guest = applyEvent(content, loadGame(db, id, content)!.state, { type: 'invited' });
+  if (guest.ok) save(db, id, guest.state);
 }

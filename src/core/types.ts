@@ -77,6 +77,8 @@ export interface Sparks {
   maxStreakBonusSteps: number;
   /** Искры за приглашённого друга. */
   referral: number;
+  /** Искры приглашённому при первом входе по приглашению. */
+  invited: number;
 }
 
 export interface Content {
@@ -288,6 +290,7 @@ export type GameEvent =
   | { type: 'choose'; choiceId: string }
   | { type: 'claimDaily'; date: string; day: number }
   | { type: 'referral' }
+  | { type: 'invited' }
   | { type: 'duel'; heroId: string; mode: 'duel' | 'cup'; date: string }
   | { type: 'round'; move: Move };
 

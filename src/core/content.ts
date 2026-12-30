@@ -369,7 +369,7 @@ export function validateContent(content: Content): string[] {
     });
   }
 
-  for (const key of ['newEnding', 'repeatEnding', 'questComplete', 'streakBonus', 'referral'] as const) {
+  for (const key of ['newEnding', 'repeatEnding', 'questComplete', 'streakBonus', 'referral', 'invited'] as const) {
     if (!whole(content.sparks?.[key], 0, 1000)) fail(`sparks.${key}`, 'целое от 0 до 1000');
   }
   if (!whole(content.sparks?.maxStreakBonusSteps, 0, 30)) fail('sparks.maxStreakBonusSteps', 'целое от 0 до 30');

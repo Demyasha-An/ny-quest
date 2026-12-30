@@ -68,6 +68,8 @@ node scripts/promo-pool.mjs --panel https://panel.example.com --prefix NY27 --co
 
 Герои, их почерк и правила — `content/battles.json`.
 
+Приглашение выгодно обеим сторонам: друг получает 50 искр за вход по ссылке, пригласивший — 30. Кнопка «Вызвать друга» есть на экране битв и после поединка.
+
 ## Окружение и деплой
 
 Переменные — в `.env.example`. Обязательные в бою: `BOT_TOKEN`, `SESSION_SECRET`, `ADMIN_TOKEN`, `PUBLIC_URL`, `CABINET_URL`. Шаги деплоя — `deploy/README.md`.

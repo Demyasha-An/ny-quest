@@ -255,6 +255,10 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       next.referrals++;
       result.sparksGained = content.sparks.referral;
       break;
+    case 'invited':
+      // Приглашённый друг получает бонус при первом входе по ссылке.
+      result.sparksGained = content.sparks.invited;
+      break;
     case 'duel': {
       const { heroId, mode, date } = event;
       const { rules, heroes, cup } = content.battles;

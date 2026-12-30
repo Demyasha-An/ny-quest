@@ -91,7 +91,7 @@ export const demo: Content = {
     },
   ],
   daily: [{ day: 1, sparks: 20 }, { day: 2, sparks: 30 }],
-  sparks: { newEnding: 25, repeatEnding: 10, questComplete: 100, streakBonus: 5, maxStreakBonusSteps: 2, referral: 30 },
+  sparks: { newEnding: 25, repeatEnding: 10, questComplete: 100, streakBonus: 5, maxStreakBonusSteps: 2, referral: 30, invited: 50 },
   rewards: [
     { id: 'cheap', title: 'Дешёвая награда', description: 'Награда за сто искр', price: 100, icon: '🎁' },
     { id: 'expensive', title: 'Дорогая награда', description: 'Награда за триста искр', price: 300, icon: '💎' },

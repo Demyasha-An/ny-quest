@@ -21,7 +21,8 @@
     "questComplete": 100,
     "streakBonus": 5,
     "maxStreakBonusSteps": 5,
-    "referral": 30
+    "referral": 30,
+    "invited": 50
   },
   "rewards": [
     { "id": "day", "title": "День в подарок", "description": "Сутки VPN сверх тарифа. Хватит, чтобы досмотреть праздничный фильм.", "price": 120, "icon": "📅" },

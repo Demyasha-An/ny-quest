@@ -24,6 +24,10 @@ export const t = {
   endings: (n: number, total: number) => `Концовки: ${n} из ${total}`,
   runs: (n: number) => `Завершено квестов: ${n}`,
   quests: 'Квесты',
+  challengeFriend: 'Вызвать друга на поединок',
+  challengeText: 'Выходи на праздничный поединок! Победишь — заберёшь трофей, а мне прилетят искры.',
+  friendBonus: (guest: number, host: number) =>
+    `Друг получит ${count(guest, 'искру', 'искры', 'искр')} за вход по ссылке, а ты — ${count(host, 'искру', 'искры', 'искр')} за приглашение.`,
   questLocked: (title: string) => `Откроется, когда найдёшь концовку в квесте «${title}»`,
   questDone: 'Все концовки квеста найдены!',
   unlocked: (title: string) => `Открыт новый квест: «${title}»`,
