@@ -43,10 +43,14 @@ currentScene(content: Content, state: GameState): Scene | null
 availableChoices(content: Content, state: GameState): Choice[]
 questStatuses(content: Content, state: GameState): QuestStatus[]
 applyEvent(content: Content, state: GameState, event: GameEvent): ApplyResult
-affordable(content: Content, state: GameState): string[]          // id наград, на которые хватает искр
+affordable(content: Content, state: GameState): string[]          // id наград, которые открыты и по карману
 purchase(content: Content, state: GameState, rewardId: string): PurchaseResult
 holds(content: Content, state: GameState, when: Condition): boolean
 unlocked(choice: Choice, stats: Stats, secret: number): boolean
+getHero(content: Content, id: string | null): Hero | null
+judge(mine: Move, theirs: Move): 'win' | 'lose' | 'tie'
+foeMove(hero: Hero, duel: DuelState): Move
+availableMoves(duel: DuelState): Move[]
 validateContent(content: Content): string[]   // список проблем; пустой массив = контент валиден
 ```
 
@@ -57,18 +61,21 @@ validateContent(content: Content): string[]   // список проблем; п
 - `claimDaily` — `date` в формате `YYYY-MM-DD`, `day` в пределах `content.daily`. Ошибка, если `date` равен `daily.lastDate` или меньше него. Серия: если `lastDate` — предыдущий календарный день, `streak + 1`, иначе `1`. Начисляет `gift.sparks` плюс бонус серии `min(streak - 1, maxStreakBonusSteps) * streakBonus`.
 - `referral` — начисляется сервером пригласившему: `referrals += 1`, `sparks += sparks.referral`. Приглашение, полученное до старта кампании, не теряется: оно хранится в `chats.pending` и начисляется при следующем входе игрока после старта. Уже зарегистрированного игрока засчитывает только приглашение из бота, параметр `ref` от клиента — нет. Один игрок засчитывается ровно одному пригласившему.
 - `availableChoices` отсекает выборы, у которых `requires` не выполнен: каждое заданное поле — минимальный порог.
-- Ошибки `applyEvent` — короткие коды: `not_in_scene`, `unknown_choice`, `choice_locked`, `unknown_quest`, `quest_locked`, `bad_date`, `bad_day`, `already_claimed`, `unknown_event`.
-- `migrateState` переносит сохранённое состояние первой версии (один квест, поля в корне) в текущее и отбрасывает то, чего больше нет в контенте. У старых состояний нет `earned` и `achievements`: `earned` считается равным балансу.
+- `duel` с `heroId`, `mode` и `date` — начинает поединок: списывает вход (`rules.entry` или `rules.cupEntry` в режиме `cup`) и кладёт `battle.duel`. Ошибки: `battle_busy` (уже идёт поединок), `unknown_hero`, `bad_date` (неверная дата или дата назад), `daily_limit` (лимит поединков в сутки), `not_enough_sparks`, `hero_locked` (кубок открыт только после победы над всеми героями и начинается с первого этапа).
+- `round` с `move` — ход в текущем поединке. Ходы: `warmth`, `time`, `wit` и `signature`. Тепло одолевает смекалку, смекалка — время, время — тепло; одинаковые ходы — ничья; `signature` бьёт любой обычный ход, приём против приёма — ничья. Соперник ходит по своему почерку (`hero.pattern` по кругу), приём срабатывает только при заряде 2. Заряд обеих сторон растёт на 1 за раунд. Проигравший раунд теряет сердце. Поединок кончается, когда у кого-то не осталось сердец или сыграно `rules.maxRounds`; тогда побеждает тот, у кого сердец больше, при равенстве — ничья. Ошибки: `no_duel`, `bad_move`, `unknown_hero`.
+- Победа приносит `rules.win`, продлевает серию и добавляет героя в `battle.heroes`; поражение обнуляет серию; ничья не трогает серию и возвращает вход. В режиме `cup` победа на этапе сразу ставит следующий этап (`result.battle.nextStage`), победа на последнем этапе выигрывает кубок (`battle.cup`, `result.battle.cup`); поражение или ничья закрывают попытку.
+- Ошибки `applyEvent` — короткие коды: `not_in_scene`, `unknown_choice`, `choice_locked`, `unknown_quest`, `quest_locked`, `bad_date`, `bad_day`, `already_claimed`, `unknown_event`, `battle_busy`, `unknown_hero`, `hero_locked`, `daily_limit`, `no_duel`, `bad_move`.
+- `migrateState` переносит сохранённое состояние первой версии (один квест, поля в корне) в текущее и отбрасывает то, чего больше нет в контенте. У старых состояний нет `earned` и `achievements`: `earned` считается равным балансу. Прогресс битв и незаконченный поединок переносятся; поединок с неизвестным героем и испорченный лог раундов — нет.
 
 Достижения:
 
 - После каждого события `applyEvent` выдаёт достижения, условия которых (`when`) выполнены и которых ещё нет в `state.achievements`. Список выданных приходит в `result.achievements`, их бонусы прибавляются к `result.sparksGained`, `sparks` и `earned`.
-- Условия: `endings`/`secretEndings` — сколько найдено концовок (всех или секретных); `allEndings`/`allSecrets` — все концовки или все секретные концовки набора; `quests` — сколько квестов пройдено полностью; `allQuests`; `questEndings` — сколько концовок конкретного квеста; `streak` — серия дней; `gifts` — сколько подарков дней получено; `referrals` — приглашённые друзья; `earned` — суммарно заработано искр.
-- Покупка награды — `purchase`: списывает `reward.price` с `sparks`, `earned` не уменьшается. Ошибки: `unknown_reward`, `not_enough_sparks`. Промокод выдаёт сервер, ядро про коды ничего не знает.
+- Условия: `endings`/`secretEndings` — сколько найдено концовок (всех или секретных); `allEndings`/`allSecrets` — все концовки или все секретные концовки набора; `quests` — сколько квестов пройдено полностью; `allQuests`; `questEndings` — сколько концовок конкретного квеста; `streak` — серия дней; `gifts` — сколько подарков дней получено; `referrals` — приглашённые друзья; `earned` — суммарно заработано искр; `duelWins` — побед в поединках; `winStreak` — лучшая серия побед подряд; `heroWin` — победа над конкретным героем; `heroWins` — сколько героев побеждено; `cupWin` — кубок выигран.
+- Покупка награды — `purchase`: списывает `reward.price` с `sparks`, `earned` не уменьшается. Награда с условием (`reward.when`) не покупается, пока условие не выполнено, и стоит 0. Ошибки: `unknown_reward`, `not_enough_sparks`, `reward_locked`. Промокод выдаёт сервер, ядро про коды ничего не знает.
 
 ## 5. Квесты
 
-Формат квеста, правила текстов и проверка — `docs/content.md`. Список квестов и порядок открытия — `content/content.json`, файлы квестов — `content/quests/<id>.json`. В манифесте же лежат подарки дней (`daily`), правила искр (`sparks`), магазин (`rewards`) и достижения (`achievements`). Сервер читает набор при старте и не поднимается, если `validateContent` нашёл проблемы.
+Формат квеста, правила текстов и проверка — `docs/content.md`. Список квестов и порядок открытия — `content/content.json`, файлы квестов — `content/quests/<id>.json`. В манифесте же лежат подарки дней (`daily`), правила искр (`sparks`), магазин (`rewards`) и достижения (`achievements`). Герои и правила поединков — `content/battles.json`. Сервер читает набор при старте и не поднимается, если `validateContent` нашёл проблемы.
 
 Иллюстрации сцен, концовок и обложек — по ключам из библиотеки `src/ui/art*.ts`. Неизвестный ключ — без иллюстрации.
 
@@ -107,7 +114,7 @@ UI не знает, откуда пришли данные, и не ходит �
 
 - `initData` проверяется по алгоритму Telegram Web App: `secret_key = HMAC_SHA256("WebAppData", BOT_TOKEN)`, `hash = HMAC_SHA256(secret_key, data_check_string)`, `auth_date` не старше 24 часов. Игрок — `user.id` из `initData`.
 - В `bootstrap` сервер отдаёт `codes` — промокоды, которые этот игрок уже получил, по id награды. Чужие коды не отдаются.
-- Сервер сам применяет `applyEvent` к состоянию из базы, сам считает дату МСК и день кампании и сам подставляет `questId` по умолчанию для старого клиента (первый квест). Клиенту не доверять ни в чём.
+- Сервер сам применяет `applyEvent` к состоянию из базы, сам считает дату МСК и день кампании и сам подставляет `questId` по умолчанию для старого клиента (первый квест). Дату поединка сервер тоже подставляет сам: клиент не может продлить суточный лимит. Клиенту не доверять ни в чём.
 - При загрузке состояние проходит `migrateState`.
 - Состояние и награды пишутся в SQLite (`node:sqlite`) в одной транзакции.
 - Rate limit: не больше 30 событий в минуту и 10 попыток награды в минуту на игрока.
@@ -120,6 +127,7 @@ UI не знает, откуда пришли данные, и не ходит �
 ## 8. Награды
 
 - Магазин — `content.rewards`: список наград с ценой в искрах. Награда доступна, когда на счету не меньше её цены.
+- Награда с условием (`when`) не покупается за искры: она открывается достижением, стоит 0 и забирается в магазине как обычная. Пока условие не выполнено — `reward_locked`.
 - Покупка списывает цену с баланса. Каждую награду игрок покупает не больше одного раза.
 - У каждой награды свой пул промокодов, он загружается через админку (`POST /admin/codes?kind=<id>`). Каждый код выдаётся один раз и одному игроку.
 - Статусы награды в `rewards`: `locked` — не хватает искр; `available` — можно купить; `claimed` — код получен; `empty` — искр хватает, но в пуле не осталось кодов. Покупка при пустом пуле — `pool_empty`.

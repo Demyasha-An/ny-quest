@@ -1,6 +1,6 @@
 import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
-import { questStatuses, unlocked } from '../core/index.ts';
-import type { EventResult, GameEvent, Quest, Reward, StatKey } from '../core/types.ts';
+import { availableMoves, getHero, holds, questStatuses, unlocked } from '../core/index.ts';
+import type { EventResult, GameEvent, Hero, Move, Quest, Reward, RoundLog, StatKey } from '../core/types.ts';
 import { headerScene, illustration } from './illustrations.ts';
 import { beforeStart, needsRefresh } from './refresh.ts';
 import { t } from './strings.ts';
@@ -66,8 +66,9 @@ async function copy(value: string, parent: HTMLElement) {
   }
 }
 
-type Screen = 'hub' | 'quest' | 'scene' | 'ending' | 'gallery';
+type Screen = 'hub' | 'quest' | 'scene' | 'ending' | 'gallery' | 'battles' | 'duel';
 const stats: [StatKey, string][] = [['warmth', '🔥'], ['time', '⏳'], ['wit', '💡']];
+const moveIcons: Record<Move, string> = { warmth: '🔥', time: '⏳', wit: '💡', signature: '⭐' };
 
 export function mount(container: HTMLElement, adapter: GameAdapter): () => void {
   const main = el('div', 'page');
@@ -165,7 +166,9 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       data = { ...data, state, rewards };
       result = response.result;
       if (event.type === 'start') currentQuestId = event.questId;
-      if (result.gift) {
+      if (event.type === 'duel' || event.type === 'round') {
+        render('duel');
+      } else if (result.gift) {
         render('hub', true);
         const hint = result.gift.hint;
         modal(t.gift, el('strong', 'gain', `+${t.sparks(result.sparksGained)}`),
@@ -201,18 +204,22 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
 
   function rewardCard(reward: Reward) {
     const status = data.rewards[reward.id];
+    const unlockedByCondition = !reward.when || holds(data.content, data.state, reward.when);
     const details = el('div', 'details',
-      el('h3', '', `${reward.title} · ${t.sparks(reward.price)}`),
+      el('h3', '', reward.when ? reward.title : `${reward.title} · ${t.sparks(reward.price)}`),
       el('p', '', reward.description));
     const card = el('article', `reward ${status}`, icon(reward.icon, 'badge'), details);
-    if (status === 'locked') {
+    if (reward.when && !unlockedByCondition) {
+      details.append(el('p', '', reward.unlock ?? t.rewardLocked));
+      card.append(icon('🔒', 'lock'));
+    } else if (status === 'locked') {
       details.append(el('p', '', t.needSparks(Math.max(0, reward.price - data.state.sparks))));
       const bar = progressBar(Math.round(10 * Math.min(1, data.state.sparks / reward.price)), 10);
       bar.classList.add('mini');
       details.append(bar);
       card.append(icon('🔒', 'lock'));
     } else if (status === 'available') {
-      details.append(button(t.buy(reward.price), () => claim(reward.id), 'secondary'));
+      details.append(button(reward.when ? t.take : t.buy(reward.price), () => claim(reward.id), 'secondary'));
     } else if (status === 'claimed') {
       const code = data.codes?.[reward.id];
       details.append(code ? promo(code) : el('p', '', t.claimed));
@@ -291,6 +298,14 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       list.append(row);
     });
     body.append(list);
+
+    if (active) {
+      const { battle } = state;
+      body.append(el('section', 'card battles',
+        el('h2', '', t.battles),
+        el('p', 'battle-stats', t.battleStats(battle.wins, battle.heroes.length, content.battles.heroes.length, battle.streak)),
+        button(battle.duel ? t.resumeDuel : t.toBattles, () => render(battle.duel ? 'duel' : 'battles'), 'primary wide', battle.duel ? '⚔️' : '🏆')));
+    }
 
     if (active) {
       const url = config.inviteUrl;
@@ -389,6 +404,138 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     }
   }
 
+  function heroLine(hero: Hero, move: Move) {
+    return move === 'signature' ? hero.signature.name : hero.moves[move];
+  }
+
+  function battlesScreen(body: HTMLElement) {
+    const { content, state, config } = data;
+    const { rules, heroes, cup } = content.battles;
+    const duel = state.battle.duel;
+    const today = state.battle.day === config.today ? state.battle.today : 0;
+    const info = el('section', 'card battle-info',
+      el('p', '', t.battleRules),
+      el('p', 'hint', t.battleLimit(today, rules.dailyLimit)));
+    if (duel) info.append(button(t.resumeDuel, () => render('duel'), 'primary wide', '⚔️'));
+    body.append(info);
+
+    const list = el('section', 'card battles');
+    for (const hero of heroes) {
+      const won = state.battle.heroes.includes(hero.id);
+      const details = el('div', 'details',
+        el('strong', '', hero.name),
+        el('small', '', t.style[hero.style]),
+        won
+          ? el('small', 'trophy', icon(hero.trophyIcon), `${hero.trophy} · ${hero.title}`)
+          : el('small', 'trophy locked', t.trophyLocked));
+      const row = el('article', `hero-row${won ? ' won' : ''}`, art(illustration(hero.art), 'art-thumb'), details);
+      if (!duel) {
+        const enough = state.sparks >= rules.entry;
+        const challenge = button(
+          enough ? t.challenge(rules.entry) : t.needSparks(rules.entry - state.sparks),
+          () => send({ type: 'duel', heroId: hero.id, mode: 'duel', date: config.today }),
+          'secondary');
+        challenge.disabled = !enough;
+        row.append(challenge);
+      }
+      list.append(row);
+    }
+    body.append(list);
+
+    const allWon = heroes.length > 0 && heroes.every(hero => state.battle.heroes.includes(hero.id));
+    const left = heroes.filter(hero => !state.battle.heroes.includes(hero.id)).length;
+    const cupBlock = el('section', 'card cup');
+    if (state.battle.cup) {
+      cupBlock.append(el('p', 'cup-won', icon('🏆'), t.cupWon));
+    } else if (allWon) {
+      const first = cup[0];
+      if (first && !duel) {
+        const enough = state.sparks >= rules.cupEntry;
+        const start = button(t.cupStart(rules.cupEntry),
+          () => send({ type: 'duel', heroId: first, mode: 'cup', date: config.today }), 'primary wide', '🏆');
+        start.disabled = !enough;
+        cupBlock.append(start);
+        if (!enough) cupBlock.append(el('p', 'hint', t.needSparks(rules.cupEntry - state.sparks)));
+      }
+    } else {
+      cupBlock.append(el('p', '', t.cupLocked(left)));
+    }
+    if (cupBlock.childElementCount) body.append(cupBlock);
+
+    body.append(button(t.toQuests, () => render('hub'), 'link'));
+  }
+
+  function duelScreen(body: HTMLElement) {
+    const { content, state, config } = data;
+    const { rules, cup } = content.battles;
+    const duel = state.battle.duel;
+    const battle = result?.battle ?? null;
+    const activeHero = duel ? getHero(content, duel.heroId) : null;
+    const resultHero = battle ? getHero(content, battle.heroId) : null;
+    const finished = !!battle?.finished && !duel;
+    const wrap = el('div', 'duel');
+
+    if (battle?.finished && resultHero) {
+      const outcome = battle.outcome ?? 'tie';
+      const summary = el('section', finished ? 'card duel-hero duel-result' : 'card duel-result',
+        ...(finished ? [art(illustration(resultHero.art)), el('h2', '', resultHero.name)] : []),
+        el('strong', `ribbon outcome ${outcome}`, t.outcome[outcome]),
+        el('p', '', outcome === 'win' ? resultHero.win : outcome === 'lose' ? resultHero.lose : resultHero.tie),
+        el('strong', 'gain', `+${t.sparks(result?.sparksGained ?? 0)}`));
+      wrap.append(summary);
+      if (result?.achievements.length) {
+        const fresh = el('section', 'card fresh', el('h2', '', t.newAchievement));
+        for (const achievement of result.achievements) {
+          fresh.append(el('div', 'badge-item',
+            icon(achievement.icon, 'mark'),
+            el('strong', '', achievement.title),
+            el('small', '', `+${t.sparks(achievement.sparks)}`)));
+        }
+        wrap.append(fresh);
+      }
+    }
+
+    if (finished && battle) {
+      const cupMode = battle.mode === 'cup';
+      const againHeroId = cupMode ? cup[0] ?? battle.heroId : battle.heroId;
+      const price = cupMode ? rules.cupEntry : rules.entry;
+      const again = button(t.againDuel,
+        () => send({ type: 'duel', heroId: againHeroId, mode: battle.mode, date: config.today }), 'primary', '⚔️');
+      again.disabled = state.sparks < price;
+      wrap.append(el('div', 'pair', again, button(t.toBattles, () => render('battles'), 'secondary')));
+      body.append(wrap);
+      return;
+    }
+
+    if (!duel || !activeHero) return;
+
+    if (battle?.nextStage) wrap.append(el('p', 'stage-note', t.nextStage));
+
+    const lastRound: RoundLog | null = duel.log[duel.log.length - 1] ?? (battle && !battle.nextStage ? battle.round : null);
+    const card = el('section', 'card duel-hero',
+      art(illustration(activeHero.art)),
+      el('h2', '', activeHero.name),
+      ...(duel.mode === 'cup' ? [el('p', 'stage', t.stage(duel.stage + 1, cup.length))] : []),
+      el('div', 'hearts',
+        el('span', 'hearts-mine', t.hearts(Math.max(0, Math.min(rules.hearts, duel.hearts)))),
+        el('span', 'hearts-theirs', t.hearts(Math.max(0, Math.min(rules.hearts, duel.theirs))))),
+      el('p', 'charge', t.charge(duel.charge)));
+    if (lastRound) {
+      card.append(el('div', 'round-log',
+        el('p', `outcome ${lastRound.outcome}`,
+          t.roundLine(lastRound.round, t.moveLabel(lastRound.mine), heroLine(activeHero, lastRound.theirs), t.outcome[lastRound.outcome]))));
+    }
+    wrap.append(card);
+
+    const moves = el('div', 'moves');
+    for (const move of availableMoves(duel)) {
+      moves.append(button(t.moveLabel(move), () => send({ type: 'round', move }),
+        move === 'signature' ? 'move move-signature' : 'move', moveIcons[move]));
+    }
+    wrap.append(moves, button(t.leaveDuel, () => render('battles'), 'secondary wide'));
+    body.append(wrap);
+  }
+
   function render(next: Screen, preserve = false) {
     window.clearInterval(timer);
     const { state, content, config } = data;
@@ -400,6 +547,15 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     }
     if (next === 'ending' && (!quest || !result?.ending || !quest.endings.some(item => item.id === result?.ending?.id))) {
       next = quest ? 'quest' : 'hub';
+    }
+    if (!config.campaignActive && (next === 'battles' || next === 'duel')) next = 'hub';
+    if (next === 'duel') {
+      const duel = state.battle.duel;
+      if (duel) {
+        if (!getHero(content, duel.heroId)) next = 'battles';
+      } else if (!(result?.battle?.finished && getHero(content, result.battle.heroId))) {
+        next = 'battles';
+      }
     }
     screen = next;
 
@@ -415,6 +571,13 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     } else if (next === 'quest' && quest) {
       sky.append(el('h1', '', quest.title), el('p', '', quest.description));
       questScreen(body, quest);
+    } else if (next === 'battles') {
+      sky.append(el('h1', '', t.battles), el('p', '', t.battlesIntro));
+      battlesScreen(body);
+    } else if (next === 'duel') {
+      const hero = getHero(content, state.battle.duel?.heroId ?? result?.battle?.heroId ?? null);
+      sky.append(el('h1', '', hero?.name ?? t.battles), el('p', '', hero?.intro || t.battleRules));
+      duelScreen(body);
     } else story(body);
     sky.append(art(headerScene(), 'art-head'));
     main.className = `page ${next}`;

@@ -89,6 +89,7 @@ export interface Content {
   /** Магазин наград: каждый пункт выдаёт промокод из своего пула. */
   rewards: Reward[];
   achievements: Achievement[];
+  battles: Battles;
 }
 
 export interface Reward {
@@ -99,6 +100,10 @@ export interface Reward {
   price: number;
   /** Эмодзи для карточки. */
   icon: string;
+  /** Награда не покупается, а открывается достижением: цена при этом 0. */
+  when?: Condition;
+  /** Что нужно сделать, чтобы награда открылась. */
+  unlock?: string;
 }
 
 export type Condition =
@@ -112,7 +117,120 @@ export type Condition =
   | { type: 'streak'; days: number }
   | { type: 'gifts'; days: number }
   | { type: 'referrals'; count: number }
-  | { type: 'earned'; sparks: number };
+  | { type: 'earned'; sparks: number }
+  | { type: 'duelWins'; count: number }
+  | { type: 'winStreak'; count: number }
+  | { type: 'heroWin'; hero: string }
+  | { type: 'heroWins'; count: number }
+  | { type: 'cupWin' };
+
+/** Ход поединка: три показателя игры и коронный приём. */
+export type BasicMove = 'warmth' | 'time' | 'wit';
+export type Move = BasicMove | 'signature';
+
+export interface BattleRules {
+  /** Цена входа в поединок. */
+  entry: number;
+  /** Искры за победу. */
+  win: number;
+  /** Цена входа в кубок. */
+  cupEntry: number;
+  /** Сердец бодрости у каждой стороны. */
+  hearts: number;
+  /** Предел раундов, после которого побеждает тот, у кого больше сердец. */
+  maxRounds: number;
+  /** Поединков в сутки. */
+  dailyLimit: number;
+}
+
+export interface Hero {
+  id: string;
+  name: string;
+  /** Титул победителя. */
+  title: string;
+  /** Трофей, который забирает победитель. */
+  trophy: string;
+  trophyIcon: string;
+  /** Основной ход героя: им он ходит, когда почерк требует приём. */
+  style: BasicMove;
+  /** Реплики ходов. */
+  moves: Record<BasicMove, string>;
+  signature: { name: string; text: string };
+  /** Почерк: ходы по раундам, повторяются по кругу. */
+  pattern: Move[];
+  intro: string;
+  win: string;
+  lose: string;
+  tie: string;
+  /** Ключ иллюстрации из библиотеки src/ui/art. */
+  art: string;
+}
+
+export interface Battles {
+  rules: BattleRules;
+  heroes: Hero[];
+  /** id героев — этапов кубка, по порядку. */
+  cup: string[];
+}
+
+export interface RoundLog {
+  round: number;
+  mine: Move;
+  theirs: Move;
+  outcome: 'win' | 'lose' | 'tie';
+  mineHearts: number;
+  theirsHearts: number;
+}
+
+export interface DuelState {
+  mode: 'duel' | 'cup';
+  heroId: string;
+  /** Этап кубка, с нуля. */
+  stage: number;
+  /** Сыграно раундов. */
+  round: number;
+  hearts: number;
+  theirs: number;
+  /** Заряд коронного приёма: 0..2, при 2 приём доступен. */
+  charge: number;
+  theirsCharge: number;
+  log: RoundLog[];
+  /** Сколько искр уплачено за вход: возвращается при ничьей. */
+  entry: number;
+}
+
+export interface BattleProgress {
+  wins: number;
+  losses: number;
+  draws: number;
+  /** Текущая серия побед. */
+  streak: number;
+  /** Лучшая серия. */
+  best: number;
+  /** id побеждённых героев. */
+  heroes: string[];
+  /** Дата МСК последнего поединка. */
+  day: string | null;
+  /** Поединков за эту дату. */
+  today: number;
+  cup: boolean;
+  /** Текущий поединок. */
+  duel: DuelState | null;
+}
+
+export interface BattleResult {
+  heroId: string;
+  mode: 'duel' | 'cup';
+  stage: number;
+  round: RoundLog;
+  /** Поединок или этап кубка закончен этим ходом. */
+  finished: boolean;
+  outcome: 'win' | 'lose' | 'tie' | null;
+  /** true, если дальше идёт следующий этап кубка. */
+  nextStage: boolean;
+  /** true, если этим ходом выигран весь кубок. */
+  cup: boolean;
+}
 
 export interface Achievement {
   id: string;
@@ -162,13 +280,16 @@ export interface GameState {
   lastEndingId: string | null;
   daily: DailyState;
   referrals: number;
+  battle: BattleProgress;
 }
 
 export type GameEvent =
   | { type: 'start'; questId: string }
   | { type: 'choose'; choiceId: string }
   | { type: 'claimDaily'; date: string; day: number }
-  | { type: 'referral' };
+  | { type: 'referral' }
+  | { type: 'duel'; heroId: string; mode: 'duel' | 'cup'; date: string }
+  | { type: 'round'; move: Move };
 
 export interface EventResult {
   sparksGained: number;
@@ -188,6 +309,8 @@ export interface EventResult {
   unlockedQuest: string | null;
   /** Достижения, полученные этим событием. */
   achievements: Achievement[];
+  /** Итог хода в поединке, если событие — duel или round. */
+  battle: BattleResult | null;
 }
 
 export type ApplyResult =
@@ -196,7 +319,7 @@ export type ApplyResult =
 
 export type PurchaseResult =
   | { ok: true; state: GameState; reward: Reward }
-  | { ok: false; error: 'unknown_reward' | 'not_enough_sparks' };
+  | { ok: false; error: 'unknown_reward' | 'not_enough_sparks' | 'reward_locked' };
 
 export interface QuestStatus {
   id: string;

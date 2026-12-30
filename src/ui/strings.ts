@@ -1,8 +1,13 @@
+import type { BasicMove, Move } from '../core/types.ts';
+
 const plural = new Intl.PluralRules('ru');
 function count(n: number, one: string, few: string, many: string) {
   const form = plural.select(n);
   return `${n} ${form === 'one' ? one : form === 'few' ? few : many}`;
 }
+
+const basicMoveNames: Record<BasicMove, string> = { warmth: 'Тепло', time: 'Время', wit: 'Смекалка' };
+const signatureMove = 'Коронный приём';
 
 export const t = {
   loading: 'Зажигаем гирлянды…', error: 'Не удалось открыть квест', retry: 'Повторить',
@@ -37,9 +42,34 @@ export const t = {
   share: 'Поделиться', copy: 'Скопировать', copied: 'Скопировано!',
   copyError: 'Не удалось скопировать. Выдели текст и скопируй вручную.',
   events: 'События', wheel: 'Колесо', draw: 'До розыгрыша', drawn: 'Время розыгрыша наступило',
-  days: 'дн.', stats: { warmth: 'Тепло', time: 'Время', wit: 'Смекалка' },
+  days: 'дн.', stats: basicMoveNames,
   newEnding: 'Новая концовка!', gallery: 'Галерея', unknown: '???',
   hint: 'Подсказка', fallback: 'Попробуй другой путь.',
+  battles: 'Праздничные битвы',
+  battlesIntro: 'Дружеские поединки с героями квестов. Победишь — заберёшь трофей.',
+  toBattles: 'К битвам', resumeDuel: 'Продолжить поединок',
+  battleRules: 'Тепло одолевает смекалку, смекалка — время, время — тепло. Одинаковый ход — ничья.',
+  battleStats: (wins: number, trophies: number, total: number, streak: number) =>
+    `Побед: ${wins} · Трофеи: ${trophies} из ${total} · Серия: ${streak}`,
+  battleLimit: (used: number, limit: number) => `Поединков сегодня: ${used} из ${limit}`,
+  challenge: (price: number) => `Вызвать за ${count(price, 'искру', 'искры', 'искр')}`,
+  trophyLocked: 'Трофей ещё не взят',
+  style: basicMoveNames,
+  cupStart: (price: number) => `Кубок за ${count(price, 'искру', 'искры', 'искр')}`,
+  cupWon: 'Кубок Нового года твой!',
+  cupLocked: (left: number) => `Кубок откроется, когда победишь всех героев. Осталось: ${left}`,
+  moveLabel: (move: Move) => move === 'signature' ? signatureMove : basicMoveNames[move],
+  signatureMove,
+  charge: (n: number) => `Заряд приёма: ${n} из 2`,
+  hearts: (n: number) => '❤️'.repeat(n),
+  roundLine: (round: number, mine: string, theirs: string, outcome: string) =>
+    `Раунд ${round}: ты — ${mine}, герой — ${theirs}. ${outcome}`,
+  outcome: { win: 'Победа!', lose: 'Поражение', tie: 'Ничья — вход возвращён' },
+  stage: (n: number, total: number) => `Этап кубка ${n} из ${total}`,
+  nextStage: 'Следующий соперник кубка',
+  againDuel: 'Ещё поединок',
+  leaveDuel: 'К битвам',
+  take: 'Забрать', rewardLocked: 'Награда пока закрыта',
   secretHint: 'Помогай людям по пути — и увидишь чудо.',
   hints: new Map([
     ['perfect', 'Найди баланс тепла, времени и смекалки.'],
@@ -59,6 +89,13 @@ export const t = {
     ['choice_locked', 'Этот путь пока закрыт. Попробуй другой.'],
     ['quest_locked', 'Этот квест пока закрыт.'],
     ['unknown_quest', 'Квест не найден.'],
+    ['battle_busy', 'Сначала доиграй текущий поединок.'],
+    ['daily_limit', 'На сегодня поединков хватит. Приходи завтра.'],
+    ['bad_move', 'Этот ход сейчас недоступен.'],
+    ['no_duel', 'Поединок не начат.'],
+    ['hero_locked', 'Этот поединок пока закрыт.'],
+    ['unknown_hero', 'Герой не найден.'],
+    ['reward_locked', 'Награда пока закрыта.'],
     ['unauthorized', 'Сессия истекла. Закрой игру и открой её заново.'],
   ]),
   network: 'Не удалось связаться с сервером. Проверь соединение и попробуй ещё раз.',

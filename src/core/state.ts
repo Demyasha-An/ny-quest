@@ -1,5 +1,51 @@
-import { getQuest } from './engine.ts';
-import type { Content, DailyState, GameState, QuestProgress, Stats } from './types.ts';
+import { getHero, getQuest } from './engine.ts';
+import type {
+  BattleProgress, Content, DailyState, DuelState, GameState, Move, QuestProgress, RoundLog, Stats,
+} from './types.ts';
+
+const MOVES: Move[] = ['warmth', 'time', 'wit', 'signature'];
+const OUTCOMES = ['win', 'lose', 'tie'] as const;
+
+function emptyBattle(): BattleProgress {
+  return {
+    wins: 0, losses: 0, draws: 0, streak: 0, best: 0,
+    heroes: [], day: null, today: 0, cup: false, duel: null,
+  };
+}
+
+/** Незаконченный поединок переносится, если герой известен и поля похожи на настоящие. */
+function duelOf(content: Content, value: unknown): DuelState | null {
+  if (!isRecord(value)) return null;
+  const hero = getHero(content, typeof value.heroId === 'string' ? value.heroId : null);
+  if (!hero) return null;
+  const { rules, cup } = content.battles;
+  const log: RoundLog[] = Array.isArray(value.log)
+    ? value.log.flatMap(item => {
+      if (!isRecord(item)) return [];
+      const mine = item.mine as Move;
+      const theirs = item.theirs as Move;
+      const outcome = item.outcome as typeof OUTCOMES[number];
+      if (!MOVES.includes(mine) || !MOVES.includes(theirs) || !OUTCOMES.includes(outcome)) return [];
+      return [{
+        round: num(item.round), mine, theirs, outcome,
+        mineHearts: num(item.mineHearts), theirsHearts: num(item.theirsHearts),
+      }];
+    })
+    : [];
+  const clamp = (n: number, max: number) => Math.min(Math.max(n, 0), max);
+  return {
+    mode: value.mode === 'cup' ? 'cup' : 'duel',
+    heroId: hero.id,
+    stage: clamp(num(value.stage), Math.max(0, cup.length - 1)),
+    round: num(value.round),
+    hearts: clamp(num(value.hearts) || rules.hearts, rules.hearts),
+    theirs: clamp(num(value.theirs) || rules.hearts, rules.hearts),
+    charge: clamp(num(value.charge), 2),
+    theirsCharge: clamp(num(value.theirsCharge), 2),
+    log,
+    entry: num(value.entry),
+  };
+}
 
 export function createInitialState(content: Content): GameState {
   return {
@@ -16,6 +62,7 @@ export function createInitialState(content: Content): GameState {
     lastEndingId: null,
     daily: { lastDate: null, streak: 0, days: 0 },
     referrals: 0,
+    battle: emptyBattle(),
   };
 }
 
@@ -86,6 +133,23 @@ export function migrateState(content: Content, raw: unknown): GameState {
     : [];
   const sparks = num(raw.sparks);
 
+  const heroIds = new Set(content.battles.heroes.map(hero => hero.id));
+  const rawBattle = isRecord(raw.battle) ? raw.battle : {};
+  const battle: BattleProgress = {
+    wins: num(rawBattle.wins),
+    losses: num(rawBattle.losses),
+    draws: num(rawBattle.draws),
+    streak: num(rawBattle.streak),
+    best: num(rawBattle.best),
+    heroes: Array.isArray(rawBattle.heroes)
+      ? rawBattle.heroes.filter((id): id is string => typeof id === 'string' && heroIds.has(id))
+      : [],
+    day: typeof rawBattle.day === 'string' ? rawBattle.day : null,
+    today: num(rawBattle.today),
+    cup: rawBattle.cup === true,
+    duel: duelOf(content, rawBattle.duel),
+  };
+
   return {
     contentVersion: content.version,
     questId,
@@ -101,5 +165,6 @@ export function migrateState(content: Content, raw: unknown): GameState {
     lastEndingId: typeof raw.lastEndingId === 'string' && endings.includes(raw.lastEndingId) ? raw.lastEndingId : null,
     daily,
     referrals: num(raw.referrals),
+    battle,
   };
 }

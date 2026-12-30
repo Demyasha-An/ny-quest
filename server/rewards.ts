@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { RewardState } from '../src/adapter/types.ts';
 import type { Content, GameState } from '../src/core/types.ts';
-import { affordable, purchase } from '../src/core/index.ts';
+import { affordable, holds, purchase } from '../src/core/index.ts';
 
 export function isReward(content: Content, value: unknown): value is string {
   return typeof value === 'string' && content.rewards.some(reward => reward.id === value);
@@ -36,6 +36,9 @@ export function testRewards(db: DatabaseSync, content: Content, id: string, stat
 
 // The caller holds BEGIN IMMEDIATE from reading state through inserting the gift and saving the new state.
 export function claim(db: DatabaseSync, content: Content, id: string, state: GameState, rewardId: string) {
+  const reward = content.rewards.find(item => item.id === rewardId);
+  if (!reward) return { error: 'unknown_reward' };
+  if (reward.when && !holds(content, state, reward.when)) return { error: 'reward_locked' };
   const status = rewards(db, content, id, state)[rewardId];
   if (status === 'claimed') return { error: 'already_claimed' };
   if (status === 'locked') return { error: 'not_enough_sparks' };
@@ -49,6 +52,9 @@ export function claim(db: DatabaseSync, content: Content, id: string, state: Gam
 }
 
 export function testClaim(db: DatabaseSync, content: Content, id: string, state: GameState, rewardId: string) {
+  const reward = content.rewards.find(item => item.id === rewardId);
+  if (!reward) return { error: 'unknown_reward' };
+  if (reward.when && !holds(content, state, reward.when)) return { error: 'reward_locked' };
   const status = testRewards(db, content, id, state)[rewardId];
   if (status === 'claimed') return { error: 'already_claimed' };
   if (status === 'locked') return { error: 'not_enough_sparks' };

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { applyEvent, createInitialState } from '../src/core/index.ts';
-import type { Content, GameEvent } from '../src/core/types.ts';
+import type { Content, GameEvent, Move } from '../src/core/types.ts';
 import type { Bootstrap, EventResponse } from '../src/adapter/types.ts';
 import type { Config } from './config.ts';
 import { campaign } from './config.ts';
@@ -50,6 +50,11 @@ function clientEvent(value: unknown, today: string, day: number, defaultQuest: s
   if (value.type === 'claimDaily') return { type: 'claimDaily', date: today, day };
   if (value.type === 'choose' && 'choiceId' in value && typeof value.choiceId === 'string')
     return { type: 'choose', choiceId: value.choiceId };
+  // Дату поединка считает сервер: клиент не может продлить лимит суток.
+  if (value.type === 'duel' && 'heroId' in value && typeof value.heroId === 'string')
+    return { type: 'duel', heroId: value.heroId, mode: (value as { mode?: unknown }).mode === 'cup' ? 'cup' : 'duel', date: today };
+  if (value.type === 'round' && 'move' in value && typeof value.move === 'string')
+    return { type: 'round', move: value.move as Move };
   return null;
 }
 

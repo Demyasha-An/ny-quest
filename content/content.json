@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "title": "Спаси Новый год",
   "quests": [
     "tower", "express", "gift", "feast", "snowman", "mail", "museum", "rink", "santa", "broadcast",
@@ -31,7 +31,9 @@
     { "id": "week", "title": "Неделя в подарок", "description": "Семь дней VPN сверх тарифа. Отличный повод подключить близких.", "price": 1000, "icon": "🗓️" },
     { "id": "secret", "title": "Скидка 30%", "description": "Редкий промокод на скидку 30% при продлении подписки. Действует до 31 января.", "price": 2500, "icon": "💎" },
     { "id": "month", "title": "Месяц в подарок", "description": "Целый месяц VPN сверх тарифа. Подарок, который точно пригодится.", "price": 3500, "icon": "🌟" },
-    { "id": "quarter", "title": "Три месяца", "description": "Квартал VPN в подарок. Самый щедрый приз за полное прохождение.", "price": 6000, "icon": "👑" }
+    { "id": "quarter", "title": "Три месяца", "description": "Квартал VPN в подарок. Самый щедрый приз за полное прохождение.", "price": 6000, "icon": "👑" },
+    { "id": "duel", "title": "Приз дуэлянта", "description": "Промокод на скидку 25% при продлении подписки. Действует до 31 января.", "price": 0, "icon": "🎖️", "when": { "type": "winStreak", "count": 3 }, "unlock": "Одержи три победы подряд в праздничных битвах." },
+    { "id": "cup", "title": "Кубок Нового года", "description": "Промокод на 90 дней VPN в подарок.", "price": 0, "icon": "🏆", "when": { "type": "cupWin" }, "unlock": "Победи всех героев и выиграй кубок." }
   ],
   "achievements": [
     { "id": "first-ending", "title": "Первый шаг", "description": "Найди первую концовку любого квеста.", "icon": "🎄", "sparks": 20, "when": { "type": "endings", "count": 1 } },
@@ -49,6 +51,19 @@
     { "id": "all-gifts", "title": "Все подарки", "description": "Получи подарки всех дней кампании.", "icon": "🎁", "sparks": 100, "when": { "type": "gifts", "days": 8 } },
     { "id": "friend-1", "title": "Друг зовёт", "description": "Пригласи одного друга.", "icon": "🤝", "sparks": 50, "when": { "type": "referrals", "count": 1 } },
     { "id": "friend-5", "title": "Агитатор", "description": "Пригласи пять друзей.", "icon": "📣", "sparks": 250, "when": { "type": "referrals", "count": 5 } },
-    { "id": "rich", "title": "Искромёт", "description": "Заработай 5000 искр суммарно.", "icon": "✨", "sparks": 150, "when": { "type": "earned", "sparks": 5000 } }
+    { "id": "rich", "title": "Искромёт", "description": "Заработай 5000 искр суммарно.", "icon": "✨", "sparks": 150, "when": { "type": "earned", "sparks": 5000 } },
+    { "id": "duelist", "title": "Дуэлянт", "description": "Одержи первую победу в праздничной битве.", "icon": "❄️", "sparks": 50, "when": { "type": "duelWins", "count": 1 } },
+    { "id": "duel-streak-3", "title": "Серия из трёх", "description": "Одержи три победы подряд в праздничных битвах.", "icon": "🔥", "sparks": 100, "when": { "type": "winStreak", "count": 3 } },
+    { "id": "duel-streak-5", "title": "Непобедимый", "description": "Одержи пять побед подряд в праздничных битвах.", "icon": "⚡", "sparks": 200, "when": { "type": "winStreak", "count": 5 } },
+    { "id": "all-heroes", "title": "Покоритель героев", "description": "Победи всех героев праздничных битв.", "icon": "🎖️", "sparks": 500, "when": { "type": "heroWins", "count": 8 } },
+    { "id": "cup-win", "title": "Кубок Нового года", "description": "Выиграй кубок праздничных битв.", "icon": "🏆", "sparks": 300, "when": { "type": "cupWin" } },
+    { "id": "hero-elochik", "title": "Варежки ёлочника", "description": "Победи ёлочника в праздничной битве.", "icon": "🧤", "sparks": 100, "when": { "type": "heroWin", "hero": "elochik" } },
+    { "id": "hero-dvornik", "title": "Термос дворника", "description": "Победи дворника в праздничной битве.", "icon": "☕", "sparks": 100, "when": { "type": "heroWin", "hero": "dvornik" } },
+    { "id": "hero-chasovshik", "title": "Часы часовщика", "description": "Победи часовщика в праздничной битве.", "icon": "⏱️", "sparks": 100, "when": { "type": "heroWin", "hero": "chasovshik" } },
+    { "id": "hero-snezhok", "title": "Половник снеговика", "description": "Победи снеговика-сыщика в праздничной битве.", "icon": "🔍", "sparks": 100, "when": { "type": "heroWin", "hero": "snezhok" } },
+    { "id": "hero-dedmoroz", "title": "Мешок Деда Мороза", "description": "Победи Деда Мороза в праздничной битве.", "icon": "🎁", "sparks": 100, "when": { "type": "heroWin", "hero": "dedmoroz" } },
+    { "id": "hero-santa", "title": "Колокольчик Санты", "description": "Победи Санту в праздничной битве.", "icon": "🔔", "sparks": 100, "when": { "type": "heroWin", "hero": "santa" } },
+    { "id": "hero-prizrak", "title": "Простыня призрака", "description": "Победи призрака замка в праздничной битве.", "icon": "👻", "sparks": 100, "when": { "type": "heroWin", "hero": "prizrak" } },
+    { "id": "hero-dirizher", "title": "Палочка дирижёра", "description": "Победи дирижёра в праздничной битве.", "icon": "🎼", "sparks": 100, "when": { "type": "heroWin", "hero": "dirizher" } }
   ]
 }

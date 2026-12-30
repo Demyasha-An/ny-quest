@@ -9,7 +9,7 @@ test('dev-адаптер проходит квест и выдаёт награ�
   const start = await adapter.bootstrap();
   assert.equal(start.state.questId, null);
   assert.equal(start.state.sparks, 0);
-  assert.deepEqual(start.rewards, { cheap: 'locked', expensive: 'locked' });
+  assert.deepEqual(start.rewards, { cheap: 'locked', expensive: 'locked', trophy: 'locked' });
   assert.equal(start.config.today, '2027-01-01');
 
   await adapter.send({ type: 'start', questId: 'first' });
@@ -22,7 +22,7 @@ test('dev-адаптер проходит квест и выдаёт награ�
   assert.equal(finish.result.unlockedQuest, 'second');
   assert.equal(finish.state.sparks, 12 + 10 + 80 + 25 + 20);
   assert.equal(finish.state.sceneId, null);
-  assert.deepEqual(finish.rewards, { cheap: 'available', expensive: 'locked' });
+  assert.deepEqual(finish.rewards, { cheap: 'available', expensive: 'locked', trophy: 'locked' });
 
   const claimed = await adapter.claim('cheap');
   assert.match(claimed.code, /^DEV-CHEAP-/);
@@ -61,6 +61,6 @@ test('dev-адаптер сбрасывает прогресс', async () => {
   const fresh = await adapter.reset?.();
   assert.equal(fresh?.state.sparks, 0);
   assert.deepEqual(fresh?.state.endings, []);
-  assert.deepEqual(fresh?.rewards, { cheap: 'locked', expensive: 'locked' });
+  assert.deepEqual(fresh?.rewards, { cheap: 'locked', expensive: 'locked', trophy: 'locked' });
   assert.equal(fresh?.codes, undefined);
 });

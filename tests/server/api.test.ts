@@ -189,6 +189,29 @@ test('Приглашение, полученное до старта кампа�
   assert.equal((await s.bootstrap(host.token)).state.referrals, 1);
 });
 
+test('Поединок через API: дату считает сервер, второй поединок не начать', async t => {
+  const s = await setup(t);
+  const { token } = await s.login('one');
+  const finished = await s.run(token, 'tower', ROUTES.secret);
+  const sparks = finished.state.sparks;
+
+  const started = await s.event(token, { type: 'duel', heroId: 'elochik', mode: 'duel', date: '2099-01-01' });
+  assert.equal(started.state.battle.duel?.heroId, 'elochik');
+  // Дату поединка подставляет сервер: клиентская дата игнорируется.
+  assert.equal(started.state.battle.day, '2027-01-02');
+  assert.equal(started.state.battle.today, 1);
+  assert.equal(started.state.sparks, sparks - content.battles.rules.entry);
+
+  assert.equal((await s.event(token, { type: 'duel', heroId: 'dvornik', mode: 'duel', date: '2099-01-01' }, 400)).error, 'battle_busy');
+  assert.equal((await s.event(token, { type: 'round', move: 'signature' }, 400)).error, 'bad_move');
+
+  const round = await s.event(token, { type: 'round', move: 'time' });
+  assert.equal(round.result.battle?.round.theirs, 'warmth');
+  assert.equal(round.result.battle?.round.outcome, 'win');
+  assert.equal(round.state.battle.duel?.theirs, content.battles.rules.hearts - 1);
+  assert.deepEqual((await s.bootstrap(token)).state.battle, round.state.battle);
+});
+
 test('Inactive campaign blocks events and codes', async t => {
   const s = await setup(t);
   s.cfg.days = 1;

@@ -1,10 +1,20 @@
 import type {
-  Achievement, ApplyResult, Choice, Condition, Content, EventResult, GameEvent, GameState, PurchaseResult, Quest, QuestStatus, Scene, Stats,
+  Achievement, ApplyResult, BasicMove, Choice, Condition, Content, DuelState, EventResult, GameEvent, GameState, Hero,
+  Move, PurchaseResult, Quest, QuestStatus, RoundLog, Scene, Stats,
 } from './types.ts';
+
+/** Кто кого одолевает: тепло — смекалку, смекалка — время, время — тепло. */
+const BEATS: Record<BasicMove, BasicMove> = { warmth: 'wit', wit: 'time', time: 'warmth' };
+const BASIC: BasicMove[] = ['warmth', 'time', 'wit'];
 
 export function getQuest(content: Content, id: string | null): Quest | null {
   if (id === null) return null;
   return content.quests.find(quest => quest.id === id) ?? null;
+}
+
+export function getHero(content: Content, id: string | null): Hero | null {
+  if (id === null) return null;
+  return content.battles.heroes.find(hero => hero.id === id) ?? null;
 }
 
 export function currentScene(content: Content, state: GameState): Scene | null {
@@ -45,15 +55,38 @@ export function questStatuses(content: Content, state: GameState): QuestStatus[]
   });
 }
 
-/** id наград, на которые хватает искр. */
+/** Исход раунда: одинаковые ходы — ничья, коронный приём бьёт всё, кроме приёма. */
+export function judge(mine: Move, theirs: Move): 'win' | 'lose' | 'tie' {
+  if (mine === theirs) return 'tie';
+  if (mine === 'signature') return 'win';
+  if (theirs === 'signature') return 'lose';
+  return BEATS[mine] === theirs ? 'win' : 'lose';
+}
+
+/** Ход соперника по его почерку: приём срабатывает, только когда накоплен заряд. */
+export function foeMove(hero: Hero, duel: DuelState): Move {
+  const wanted = hero.pattern[duel.round % hero.pattern.length] ?? hero.style;
+  if (wanted === 'signature') return duel.theirsCharge >= 2 ? 'signature' : hero.style;
+  return wanted;
+}
+
+/** Ходы игрока: коронный приём открывается при заряде 2. */
+export function availableMoves(duel: DuelState): Move[] {
+  return duel.charge >= 2 ? [...BASIC, 'signature'] : [...BASIC];
+}
+
+/** id наград, которые открыты и на которые хватает искр. */
 export function affordable(content: Content, state: GameState): string[] {
-  return content.rewards.filter(reward => reward.price <= state.sparks).map(reward => reward.id);
+  return content.rewards
+    .filter(reward => reward.price <= state.sparks && (!reward.when || holds(content, state, reward.when)))
+    .map(reward => reward.id);
 }
 
 /** Покупка награды: списывает цену с баланса. Промокод выдаёт сервер. */
 export function purchase(content: Content, state: GameState, rewardId: string): PurchaseResult {
   const reward = content.rewards.find(item => item.id === rewardId);
   if (!reward) return { ok: false, error: 'unknown_reward' };
+  if (reward.when && !holds(content, state, reward.when)) return { ok: false, error: 'reward_locked' };
   if (state.sparks < reward.price) return { ok: false, error: 'not_enough_sparks' };
   return { ok: true, reward, state: { ...state, sparks: state.sparks - reward.price } };
 }
@@ -63,7 +96,7 @@ function secretEndings(content: Content, state: GameState): number {
     sum + quest.endings.filter(ending => ending.secret && state.endings.includes(ending.id)).length, 0);
 }
 
-/** Выполнено ли условие достижения. */
+/** Выполнено ли условие достижения или награды. */
 export function holds(content: Content, state: GameState, when: Condition): boolean {
   switch (when.type) {
     case 'endings':
@@ -90,6 +123,16 @@ export function holds(content: Content, state: GameState, when: Condition): bool
       return state.referrals >= when.count;
     case 'earned':
       return state.earned >= when.sparks;
+    case 'duelWins':
+      return state.battle.wins >= when.count;
+    case 'winStreak':
+      return state.battle.best >= when.count;
+    case 'heroWin':
+      return state.battle.heroes.includes(when.hero);
+    case 'heroWins':
+      return state.battle.heroes.length >= when.count;
+    case 'cupWin':
+      return state.battle.cup;
   }
 }
 
@@ -118,11 +161,13 @@ function validDate(date: string): boolean {
 }
 
 export function applyEvent(content: Content, state: GameState, event: GameEvent): ApplyResult {
-  const next: GameState = { ...state, quests: { ...state.quests } };
+  const next: GameState = { ...state, quests: { ...state.quests }, battle: { ...state.battle } };
   const result: EventResult = {
     sparksGained: 0, ending: null, newEnding: false, gift: null, secretAdvanced: false,
-    finished: false, questCompleted: false, unlockedQuest: null, achievements: [],
+    finished: false, questCompleted: false, unlockedQuest: null, achievements: [], battle: null,
   };
+  /** Сколько искр списано за событие: вход в поединок. Отрицательное значение — возврат. */
+  let spent = 0;
 
   switch (event.type) {
     case 'start': {
@@ -210,11 +255,100 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       next.referrals++;
       result.sparksGained = content.sparks.referral;
       break;
+    case 'duel': {
+      const { heroId, mode, date } = event;
+      const { rules, heroes, cup } = content.battles;
+      if (state.battle.duel) return { ok: false, error: 'battle_busy' };
+      if (!validDate(date) || (state.battle.day && date < state.battle.day)) return { ok: false, error: 'bad_date' };
+      const today = state.battle.day === date ? state.battle.today : 0;
+      if (today >= rules.dailyLimit) return { ok: false, error: 'daily_limit' };
+      if (!getHero(content, heroId)) return { ok: false, error: 'unknown_hero' };
+      const cupMode = mode === 'cup';
+      // Кубок открывается, когда побеждены все герои, и начинается с первого этапа.
+      if (cupMode && (state.battle.heroes.length < heroes.length || cup[0] !== heroId)) {
+        return { ok: false, error: 'hero_locked' };
+      }
+      const price = cupMode ? rules.cupEntry : rules.entry;
+      if (state.sparks < price) return { ok: false, error: 'not_enough_sparks' };
+      spent = price;
+      next.battle = {
+        ...state.battle,
+        day: date,
+        today: today + 1,
+        duel: {
+          mode: cupMode ? 'cup' : 'duel', heroId, stage: 0, round: 0,
+          hearts: rules.hearts, theirs: rules.hearts, charge: 0, theirsCharge: 0, log: [], entry: price,
+        },
+      };
+      break;
+    }
+    case 'round': {
+      const duel = state.battle.duel;
+      if (!duel) return { ok: false, error: 'no_duel' };
+      const hero = getHero(content, duel.heroId);
+      if (!hero) return { ok: false, error: 'unknown_hero' };
+      if (!availableMoves(duel).includes(event.move)) return { ok: false, error: 'bad_move' };
+      const { rules, cup } = content.battles;
+
+      const theirs = foeMove(hero, duel);
+      const outcome = judge(event.move, theirs);
+      const hearts = duel.hearts - (outcome === 'lose' ? 1 : 0);
+      const theirsHearts = duel.theirs - (outcome === 'win' ? 1 : 0);
+      const round = duel.round + 1;
+      const log: RoundLog[] = [...duel.log, { round, mine: event.move, theirs, outcome, mineHearts: hearts, theirsHearts }];
+      const charge = Math.min(2, duel.charge + 1);
+      const theirsCharge = Math.min(2, duel.theirsCharge + 1);
+      const over = hearts <= 0 || theirsHearts <= 0 || round >= rules.maxRounds;
+      const verdict = hearts > theirsHearts ? 'win' : hearts < theirsHearts ? 'lose' : 'tie';
+      const inCup = duel.mode === 'cup';
+      const lastStage = duel.stage >= cup.length - 1;
+      const nextStage = over && verdict === 'win' && inCup && !lastStage;
+
+      result.battle = {
+        heroId: duel.heroId, mode: duel.mode, stage: duel.stage, round: log[log.length - 1]!,
+        finished: over, outcome: over ? verdict : null, nextStage, cup: over && verdict === 'win' && inCup && lastStage,
+      };
+
+      const battle = { ...state.battle };
+      if (!over) {
+        battle.duel = { ...duel, round, hearts, theirs: theirsHearts, charge, theirsCharge, log };
+      } else if (nextStage) {
+        win(battle, duel.heroId, rules.win, result);
+        battle.duel = {
+          mode: 'cup', heroId: cup[duel.stage + 1]!, stage: duel.stage + 1, round: 0,
+          hearts: rules.hearts, theirs: rules.hearts, charge: 0, theirsCharge: 0, log: [], entry: 0,
+        };
+      } else {
+        battle.duel = null;
+        if (verdict === 'win') {
+          win(battle, duel.heroId, rules.win, result);
+          if (inCup) battle.cup = true;
+        } else if (verdict === 'lose') {
+          battle.losses += 1;
+          battle.streak = 0;
+        } else {
+          // Ничья не прерывает серию и возвращает вход.
+          battle.draws += 1;
+          spent = -duel.entry;
+        }
+      }
+      next.battle = battle;
+      break;
+    }
     default:
       return { ok: false, error: 'unknown_event' };
   }
-  next.sparks = state.sparks + result.sparksGained;
+  next.sparks = state.sparks + result.sparksGained - spent;
   next.earned = state.earned + result.sparksGained;
   grantAchievements(content, next, result);
   return { ok: true, state: next, result };
+}
+
+/** Победа: серия, лучший результат, трофей героя и искры. */
+function win(battle: GameState['battle'], heroId: string, sparks: number, result: EventResult): void {
+  battle.wins += 1;
+  battle.streak += 1;
+  battle.best = Math.max(battle.best, battle.streak);
+  if (!battle.heroes.includes(heroId)) battle.heroes = [...battle.heroes, heroId];
+  result.sparksGained += sparks;
 }

@@ -108,8 +108,9 @@ node scripts/check-quest.mjs content/quests/<id>.json
 ```
 
 - РќР°РіСЂР°РґР°: `id` РІ С„РѕСЂРјР°С‚Рµ РєРІРµСЃС‚Р°, `title` РґРѕ 64 Р·РЅР°РєРѕРІ, `description` РґРѕ 200, `price` вЂ” С†РµРЅР° РІ РёСЃРєСЂР°С…, `icon` вЂ” СЌРјРѕРґР·Рё. РќР°РіСЂР°Рґ РѕС‚ 1 РґРѕ 12.
+- РќР°РіСЂР°РґР° СЃ СѓСЃР»РѕРІРёРµРј: `price` СЂР°РІРµРЅ 0, РґРѕР±Р°РІР»СЏСЋС‚СЃСЏ `when` (СѓСЃР»РѕРІРёРµ) Рё `unlock` (С‡С‚Рѕ РЅСѓР¶РЅРѕ СЃРґРµР»Р°С‚СЊ, РґРѕ 200 Р·РЅР°РєРѕРІ). РўР°РєР°СЏ РЅР°РіСЂР°РґР° РЅРµ РїРѕРєСѓРїР°РµС‚СЃСЏ, Р° РѕС‚РєСЂС‹РІР°РµС‚СЃСЏ РґРѕСЃС‚РёР¶РµРЅРёРµРј.
 - Р”РѕСЃС‚РёР¶РµРЅРёРµ: С‚Рµ Р¶Рµ РїРѕР»СЏ РїР»СЋСЃ `sparks` вЂ” Р±РѕРЅСѓСЃ Р·Р° РїРѕР»СѓС‡РµРЅРёРµ, Рё `when` вЂ” СѓСЃР»РѕРІРёРµ. Р”РѕСЃС‚РёР¶РµРЅРёР№ РЅРµ Р±РѕР»СЊС€Рµ 40.
-- РЈСЃР»РѕРІРёСЏ `when`: `endings`/`secretEndings` (`count`), `allEndings`, `allSecrets`, `quests` (`count`), `allQuests`, `questEndings` (`quest`, `count`), `streak` (`days`), `gifts` (`days`), `referrals` (`count`), `earned` (`sparks`).
+- РЈСЃР»РѕРІРёСЏ `when`: `endings`/`secretEndings` (`count`), `allEndings`, `allSecrets`, `quests` (`count`), `allQuests`, `questEndings` (`quest`, `count`), `streak` (`days`), `gifts` (`days`), `referrals` (`count`), `earned` (`sparks`), `duelWins` (`count`), `winStreak` (`count`), `heroWin` (`hero`), `heroWins` (`count`), `cupWin`.
 
 РџСѓР» РїСЂРѕРјРѕРєРѕРґРѕРІ РєР°Р¶РґРѕР№ РЅР°РіСЂР°РґС‹ СЃРѕР·РґР°С‘С‚СЃСЏ РІ РїР°РЅРµР»Рё СЃРєСЂРёРїС‚РѕРј `scripts/promo-pool.mjs` Рё Р·Р°РіСЂСѓР¶Р°РµС‚СЃСЏ РІ Р°РґРјРёРЅРєРµ РёРіСЂС‹ РїРѕРґ `id` РЅР°РіСЂР°РґС‹:
 
@@ -123,3 +124,38 @@ node scripts/check-quest.mjs content/quests/<id>.json
 | `secret` | СЃРєРёРґРєР° 30% | `--type PURCHASE_DISCOUNT --value 30 --expires 2027-01-31` |
 | `month` | 30 РґРЅРµР№ | `--type DURATION --value 30` |
 | `quarter` | 90 РґРЅРµР№ | `--type DURATION --value 90` |
+
+| `duel` | скидка 25% | `--type PURCHASE_DISCOUNT --value 25 --expires 2027-01-31` |
+| `cup` | 90 дней | `--type DURATION --value 90` |
+
+## Праздничные битвы
+
+Герои и правила поединков — `content/battles.json`:
+
+```json
+{
+  "rules": { "entry": 100, "win": 60, "cupEntry": 300, "hearts": 3, "maxRounds": 5, "dailyLimit": 10 },
+  "heroes": [
+    {
+      "id": "elochik", "name": "Ёлочник", "title": "Победитель ёлочника",
+      "trophy": "Варежки", "trophyIcon": "??", "style": "warmth",
+      "moves": { "warmth": "…", "time": "…", "wit": "…" },
+      "signature": { "name": "Укрыть пледом", "text": "…" },
+      "pattern": ["warmth", "wit", "time"],
+      "intro": "…", "win": "…", "lose": "…", "tie": "…",
+      "art": "market"
+    }
+  ],
+  "cup": ["dedmoroz", "santa", "prizrak"]
+}
+```
+
+- `rules`: `entry` и `win` — цена входа и искры за победу, `cupEntry` — вход в кубок, `hearts` — сердца бодрости (1–5), `maxRounds` — предел раундов (1–9), `dailyLimit` — поединков в сутки (1–50).
+- `heroes`: от 1 до 12 героев. `id` в формате квеста, `name`/`title`/`trophy` до 64 знаков, `trophyIcon` — эмодзи, `art` — ключ иллюстрации.
+- `style` — основной ход героя (`warmth`, `time`, `wit`): им он ходит, когда почерк требует приём, а заряда ещё нет.
+- `moves` — реплики героя на каждый ход, до 70 знаков. `signature.name` — до 70 знаков, `signature.text` — до 320.
+- `pattern` — почерк: ходы по раундам по кругу, от 1 до 9 значений из `warmth`, `time`, `wit`, `signature`.
+- `intro`, `win`, `lose`, `tie` — реплики героя до 320 знаков: выход на поединок, его поражение, его победа и ничья.
+- `cup` — id героев-этапов кубка, от 2 до 5, без повторов.
+
+Правила поединка: тепло одолевает смекалку, смекалка — время, время — тепло; одинаковый ход — ничья; коронный приём бьёт любой обычный ход и требует заряда 2. Побеждённый герой отдаёт трофей, титул и достижение `hero-<id>`.

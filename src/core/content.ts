@@ -171,6 +171,56 @@ function validateRoutes(quest: Quest, at: string, fail: (path: string, message: 
   }
 }
 
+const CONDITIONS = [
+  'endings', 'secretEndings', 'allEndings', 'allSecrets', 'quests', 'allQuests', 'questEndings',
+  'streak', 'gifts', 'referrals', 'earned', 'duelWins', 'winStreak', 'heroWin', 'heroWins', 'cupWin',
+] as const;
+const MOVES = ['warmth', 'time', 'wit', 'signature'] as const;
+const BASIC_MOVES = ['warmth', 'time', 'wit'] as const;
+
+function validateCondition(content: Content, when: unknown, at: string, fail: (path: string, message: string) => void): void {
+  if (!when || typeof when !== 'object' || !CONDITIONS.includes((when as { type: string }).type as typeof CONDITIONS[number])) {
+    fail(at, `when.type: одно из ${CONDITIONS.join(', ')}`);
+    return;
+  }
+  const condition = when as { type: string; count?: unknown; days?: unknown; sparks?: unknown; quest?: unknown; hero?: unknown };
+  switch (condition.type) {
+    case 'endings':
+    case 'secretEndings':
+    case 'quests':
+    case 'referrals':
+    case 'duelWins':
+    case 'winStreak':
+      if (!whole(condition.count, 1, 1000)) fail(at, 'when.count: целое от 1 до 1000');
+      break;
+    case 'heroWins': {
+      const heroes = content.battles?.heroes?.length ?? 0;
+      if (!whole(condition.count, 1, Math.max(1, heroes))) fail(at, `when.count: целое от 1 до ${heroes}`);
+      break;
+    }
+    case 'streak':
+    case 'gifts':
+      if (!whole(condition.days, 1, 1000)) fail(at, 'when.days: целое от 1 до 1000');
+      break;
+    case 'earned':
+      if (!whole(condition.sparks, 1, 1_000_000)) fail(at, 'when.sparks: целое от 1 до 1000000');
+      break;
+    case 'questEndings': {
+      const quest = content.quests.find(item => item.id === condition.quest);
+      if (!quest) fail(at, `when.quest: неизвестный квест ${condition.quest}`);
+      else if (!whole(condition.count, 1, quest.endings.length)) fail(at, `when.count: целое от 1 до ${quest.endings.length}`);
+      break;
+    }
+    case 'heroWin':
+      if (!content.battles?.heroes?.some(hero => hero.id === condition.hero)) {
+        fail(at, `when.hero: неизвестный герой ${condition.hero}`);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
 function validateRewards(content: Content, fail: (path: string, message: string) => void): void {
   if (!Array.isArray(content.rewards) || !content.rewards.length || content.rewards.length > 12) {
     fail('rewards', 'нужно от 1 до 12 наград');
@@ -189,11 +239,16 @@ function validateRewards(content: Content, fail: (path: string, message: string)
     if (!text(reward.title, LIMIT.title)) fail(at, `title: нужен текст до ${LIMIT.title} знаков`);
     if (!text(reward.description, LIMIT.description)) fail(at, `description: нужен текст до ${LIMIT.description} знаков`);
     if (!text(reward.icon, LIMIT.icon)) fail(at, `icon: нужен символ до ${LIMIT.icon} знаков`);
-    if (!whole(reward.price, 1, 1_000_000)) fail(at, 'price: целое от 1 до 1000000');
+    if (reward.when === undefined) {
+      if (!whole(reward.price, 1, 1_000_000)) fail(at, 'price: целое от 1 до 1000000');
+    } else {
+      // Награда за достижение не покупается: цена нулевая, а условие обязано быть.
+      if (reward.price !== 0) fail(at, 'price: награда с условием должна стоить 0');
+      if (!text(reward.unlock, LIMIT.description)) fail(at, `unlock: нужен текст до ${LIMIT.description} знаков`);
+      validateCondition(content, reward.when, at, fail);
+    }
   });
 }
-
-const CONDITIONS = ['endings', 'secretEndings', 'allEndings', 'allSecrets', 'quests', 'allQuests', 'questEndings', 'streak', 'gifts', 'referrals', 'earned'] as const;
 
 function validateAchievements(content: Content, fail: (path: string, message: string) => void): void {
   if (!Array.isArray(content.achievements) || content.achievements.length > 40) {
@@ -214,36 +269,69 @@ function validateAchievements(content: Content, fail: (path: string, message: st
     if (!text(achievement.description, LIMIT.description)) fail(at, `description: нужен текст до ${LIMIT.description} знаков`);
     if (!text(achievement.icon, LIMIT.icon)) fail(at, `icon: нужен символ до ${LIMIT.icon} знаков`);
     if (!whole(achievement.sparks, 0, 5000)) fail(at, 'sparks: целое от 0 до 5000');
+    validateCondition(content, achievement.when, at, fail);
+  });
+}
 
-    const when = achievement.when;
-    if (!when || typeof when !== 'object' || !CONDITIONS.includes(when.type)) {
-      fail(at, `when.type: одно из ${CONDITIONS.join(', ')}`);
+function validateBattles(content: Content, fail: (path: string, message: string) => void): void {
+  const battles = content.battles;
+  if (!battles || typeof battles !== 'object' || !Array.isArray(battles.heroes) || !battles.heroes.length || battles.heroes.length > 12) {
+    fail('battles', 'нужно от 1 до 12 героев');
+    return;
+  }
+  const rules = battles.rules;
+  if (!rules || typeof rules !== 'object') {
+    fail('battles.rules', 'нужен объект правил');
+  } else {
+    for (const key of ['entry', 'win', 'cupEntry'] as const) {
+      if (!whole(rules[key], 0, 100_000)) fail(`battles.rules.${key}`, 'целое от 0 до 100000');
+    }
+    if (!whole(rules.hearts, 1, 5)) fail('battles.rules.hearts', 'целое от 1 до 5');
+    if (!whole(rules.maxRounds, 1, 9)) fail('battles.rules.maxRounds', 'целое от 1 до 9');
+    if (!whole(rules.dailyLimit, 1, 50)) fail('battles.rules.dailyLimit', 'целое от 1 до 50');
+  }
+
+  const ids = new Set<string>();
+  battles.heroes.forEach((hero, index) => {
+    const at = `battles.heroes[${index}](${hero?.id})`;
+    if (!hero || typeof hero !== 'object') {
+      fail(at, 'герой должен быть объектом');
       return;
     }
-    switch (when.type) {
-      case 'endings':
-      case 'secretEndings':
-      case 'quests':
-      case 'referrals':
-        if (!whole(when.count, 1, 1000)) fail(at, 'when.count: целое от 1 до 1000');
-        break;
-      case 'streak':
-      case 'gifts':
-        if (!whole(when.days, 1, 1000)) fail(at, 'when.days: целое от 1 до 1000');
-        break;
-      case 'earned':
-        if (!whole(when.sparks, 1, 1_000_000)) fail(at, 'when.sparks: целое от 1 до 1000000');
-        break;
-      case 'questEndings': {
-        const quest = content.quests.find(item => item.id === when.quest);
-        if (!quest) fail(at, `when.quest: неизвестный квест ${when.quest}`);
-        else if (!whole(when.count, 1, quest.endings.length)) fail(at, `when.count: целое от 1 до ${quest.endings.length}`);
-        break;
+    if (!ID.test(hero.id)) fail(at, `id героя должен быть вида ${ID}`);
+    if (ids.has(hero.id)) fail(at, 'повторный id героя');
+    ids.add(hero.id);
+    if (!text(hero.name, LIMIT.title)) fail(at, `name: нужен текст до ${LIMIT.title} знаков`);
+    if (!text(hero.title, LIMIT.title)) fail(at, `title: нужен текст до ${LIMIT.title} знаков`);
+    if (!text(hero.trophy, LIMIT.title)) fail(at, `trophy: нужен текст до ${LIMIT.title} знаков`);
+    if (!text(hero.trophyIcon, LIMIT.icon)) fail(at, `trophyIcon: нужен символ до ${LIMIT.icon} знаков`);
+    if (!text(hero.art, LIMIT.art)) fail(at, 'art: нужен ключ иллюстрации');
+    if (!BASIC_MOVES.includes(hero.style)) fail(at, `style: одно из ${BASIC_MOVES.join(', ')}`);
+    for (const move of BASIC_MOVES) {
+      if (!text(hero.moves?.[move], LIMIT.choice)) fail(at, `moves.${move}: нужен текст до ${LIMIT.choice} знаков`);
+    }
+    if (!text(hero.signature?.name, LIMIT.choice)) fail(at, `signature.name: нужен текст до ${LIMIT.choice} знаков`);
+    if (!text(hero.signature?.text, LIMIT.endingText)) fail(at, `signature.text: нужен текст до ${LIMIT.endingText} знаков`);
+    if (!Array.isArray(hero.pattern) || !hero.pattern.length || hero.pattern.length > 9) {
+      fail(at, 'pattern: от 1 до 9 ходов');
+    } else {
+      for (const move of hero.pattern) {
+        if (!MOVES.includes(move)) fail(at, `pattern: неизвестный ход ${String(move)}`);
       }
-      default:
-        break;
+    }
+    for (const key of ['intro', 'win', 'lose', 'tie'] as const) {
+      if (!text(hero[key], LIMIT.endingText)) fail(at, `${key}: нужен текст до ${LIMIT.endingText} знаков`);
     }
   });
+
+  if (!Array.isArray(battles.cup) || battles.cup.length < 2 || battles.cup.length > 5) {
+    fail('battles.cup', 'в кубке от 2 до 5 этапов');
+  } else {
+    battles.cup.forEach((id, index) => {
+      if (!ids.has(id)) fail(`battles.cup[${index}]`, `неизвестный герой ${String(id)}`);
+    });
+    if (new Set(battles.cup).size !== battles.cup.length) fail('battles.cup', 'повторный герой в кубке');
+  }
 }
 
 /** Возвращает список проблем; пустой массив — контент валиден. */
@@ -286,6 +374,7 @@ export function validateContent(content: Content): string[] {
   }
   if (!whole(content.sparks?.maxStreakBonusSteps, 0, 30)) fail('sparks.maxStreakBonusSteps', 'целое от 0 до 30');
 
+  validateBattles(content, fail);
   validateRewards(content, fail);
   validateAchievements(content, fail);
 

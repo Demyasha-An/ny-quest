@@ -1,8 +1,27 @@
 import { loadContent } from '../../server/content.ts';
-import type { Content } from '../../src/core/index.ts';
+import type { BasicMove, Content, Hero, Move } from '../../src/core/index.ts';
 
 /** Настоящий набор квестов из content/. */
 export const content: Content = loadContent();
+
+function hero(id: string, name: string, style: BasicMove, pattern: Move[]): Hero {
+  return {
+    id,
+    name,
+    title: `Победитель: ${name}`,
+    trophy: `Трофей: ${name}`,
+    trophyIcon: '🎁',
+    style,
+    moves: { warmth: 'Согревает', time: 'Успевает', wit: 'Перехитрит' },
+    signature: { name: 'Коронный ход', text: 'Герой делает свой коронный ход.' },
+    pattern,
+    intro: 'Герой выходит на поединок.',
+    win: 'Герой уступает.',
+    lose: 'Герой побеждает.',
+    tie: 'Ничья.',
+    art: 'square',
+  };
+}
 
 /** Маленький набор для проверок движка: два квеста, у первого четыре концовки. */
 export const demo: Content = {
@@ -76,10 +95,21 @@ export const demo: Content = {
   rewards: [
     { id: 'cheap', title: 'Дешёвая награда', description: 'Награда за сто искр', price: 100, icon: '🎁' },
     { id: 'expensive', title: 'Дорогая награда', description: 'Награда за триста искр', price: 300, icon: '💎' },
+    {
+      id: 'trophy', title: 'Награда за победу', description: 'Открывается победой над героем', price: 0, icon: '🏆',
+      when: { type: 'heroWin', hero: 'first-hero' }, unlock: 'Победи первого героя',
+    },
   ],
   achievements: [
     { id: 'first-ending', title: 'Первая концовка', description: 'Найти первую концовку', icon: '🎄', sparks: 20, when: { type: 'endings', count: 1 } },
     { id: 'first-quest', title: 'Первый квест', description: 'Найти все концовки первого квеста', icon: '⭐', sparks: 40, when: { type: 'questEndings', quest: 'first', count: 4 } },
     { id: 'rich', title: 'Богач', description: 'Заработать двести искр', icon: '✨', sparks: 50, when: { type: 'earned', sparks: 200 } },
+    { id: 'duelist', title: 'Дуэлянт', description: 'Одержать первую победу', icon: '❄️', sparks: 50, when: { type: 'duelWins', count: 1 } },
+    { id: 'hero-first', title: 'Трофей первого героя', description: 'Победить первого героя', icon: '🧤', sparks: 100, when: { type: 'heroWin', hero: 'first-hero' } },
   ],
+  battles: {
+    rules: { entry: 100, win: 60, cupEntry: 300, hearts: 3, maxRounds: 5, dailyLimit: 2 },
+    heroes: [hero('first-hero', 'Первый герой', 'warmth', ['warmth', 'time', 'wit']), hero('second-hero', 'Второй герой', 'time', ['time', 'signature'])],
+    cup: ['first-hero', 'second-hero'],
+  },
 };

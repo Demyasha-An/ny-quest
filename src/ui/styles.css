@@ -142,7 +142,8 @@ body:has(> .ny-game) { margin: 0; }
   mask-image: linear-gradient(to bottom, transparent 0, #000 26%);
 }
 .ny-game .art-head svg { flex: none; }
-.ny-game .page.scene .art-head, .ny-game .page.ending .art-head, .ny-game .page.gallery .art-head {
+.ny-game .page.scene .art-head, .ny-game .page.ending .art-head, .ny-game .page.gallery .art-head,
+.ny-game .page.battles .art-head, .ny-game .page.duel .art-head {
   height: 92px;
   display: flex;
   align-items: flex-end;
@@ -253,6 +254,61 @@ body:has(> .ny-game) { margin: 0; }
   pointer-events: none;
 }
 .ny-game .popup .notice:not(:empty) { position: static; transform: none; margin-top: 12px; width: 100%; }
+.ny-game .battles { display: grid; gap: 10px; }
+.ny-game .battles > p { color: var(--muted); font-size: .9rem; }
+.ny-game .battle-info { display: grid; gap: 8px; }
+.ny-game .battle-info .hint { margin-top: 0; }
+.ny-game .hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 15px;
+  background: var(--paper);
+}
+.ny-game .hero-row .art-thumb { flex: 0 0 88px; width: 88px; border-radius: 11px; }
+.ny-game .hero-row .details { display: grid; gap: 2px; }
+.ny-game .hero-row strong { font-size: 1rem; }
+.ny-game .hero-row small { color: var(--muted); font-size: .82rem; }
+.ny-game .hero-row .trophy [aria-hidden] { margin-right: 4px; font-size: 1rem; }
+.ny-game .hero-row .trophy.locked { opacity: .75; }
+.ny-game .hero-row > button { flex: 1 1 100%; }
+.ny-game .hero-row > button:disabled { opacity: .6; }
+.ny-game .cup { display: grid; gap: 10px; justify-items: center; text-align: center; }
+.ny-game .cup .hint { margin-top: 0; }
+.ny-game .cup-won {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--gold);
+  color: var(--amber);
+  font-weight: 700;
+}
+.ny-game .duel { display: grid; gap: 14px; }
+.ny-game .duel-hero, .ny-game .duel-result { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.ny-game .duel-hero > .art:first-child { margin: -19px -19px 8px; width: calc(100% + 38px); border-radius: 23px 23px 0 0; }
+.ny-game .stage { color: var(--muted); font-size: .88rem; }
+.ny-game .stage-note { text-align: center; color: var(--violet); font-weight: 700; font-size: .92rem; }
+.ny-game .hearts { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; font-size: 1.35rem; line-height: 1.2; }
+.ny-game .hearts span { letter-spacing: 2px; }
+.ny-game .charge { color: var(--muted); font-size: .86rem; }
+.ny-game .round-log { width: 100%; margin-top: 4px; padding: 12px; border-radius: 15px; background: var(--paper); text-align: left; }
+.ny-game .round-log p { margin: 0; font-size: .88rem; }
+.ny-game .outcome.win { color: #2b8a57; }
+.ny-game .outcome.lose { color: #b4413c; }
+.ny-game .outcome.tie { color: var(--muted); }
+.ny-game .ribbon.outcome { margin-bottom: 0; background: var(--gold); color: var(--amber); }
+.ny-game .duel-result .gain { margin-top: 0; }
+.ny-game .moves { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.ny-game .moves .move { padding: 12px 10px; background: var(--card); color: var(--violet); box-shadow: var(--shadow); }
+.ny-game .moves .move-signature { background: linear-gradient(110deg, #7052e5, #5233bd); color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .ny-game .outcome.win { color: #7ee0a8; }
+  .ny-game .outcome.lose { color: #ff9d96; }
+}
 @keyframes ny-snow { to { transform: translateY(128px); } }
 @keyframes ny-pop { 45% { transform: scale(1.1); background: #704721; } }
 @keyframes ny-in { from { opacity: 0; transform: translateY(8px); } }
