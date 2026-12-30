@@ -8,7 +8,7 @@ export function mountClicker(body: HTMLElement, data: Bootstrap, tap: () => Prom
   const card = document.createElement('section');
   card.className = 'card clicker';
   card.innerHTML = `<div class="row"><h2>Волшебный шар</h2><b class="reward">+${points(amount)}</b></div>
-    <button class="sphere" aria-label="Нажать на шар">${logo}</button>
+    <button class="sphere" aria-label="Нажать на ёлочный шар"><i class="string" aria-hidden="true"></i>${logo}</button>
     <div class="row"><span></span><b></b></div><progress max="${goal}" aria-label="Прогресс до цели"></progress>
     <p class="note"></p>`;
   body.append(card);

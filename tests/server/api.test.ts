@@ -92,6 +92,22 @@ test('production without channel configuration never admits users', async t => {
   assert.equal((await login('1', undefined, 403)).reason, 'unavailable');
 });
 
+test('server rejects a smoking chimney without consuming a gift or cooldown', async t => {
+  const { event, login, content: { game }, tick } = await setup(t);
+  await login('1');
+  const { seed } = (await event('1', { type: 'roundStart' })).state.game.round;
+  let time = 0;
+  while (time < game.duration && targetsFor(seed, time, game.duration)[0]!.open) time += 0.25;
+  const target = targetsFor(seed, time, game.duration)[0]!;
+  assert.ok(time < game.duration && !target.open);
+  tick(time * 1000);
+  const shot = { type: 'throw', time, seed, x: target.x, y: target.y };
+  assert.equal((await event('1', shot, 400)).error, 'CHIMNEY_HOT');
+  const miss = await event('1', { ...shot, y: 0 });
+  assert.equal(miss.result.game.giftsLeft, game.gifts - 1);
+  assert.equal(miss.result.game.catches, 0);
+});
+
 test('server counts deliveries to chimney zero, misses, elapsed time, cooldown, gifts and attempts', async t => {
   const { event, login, content: { game }, tick } = await setup(t);
   await login('1');
@@ -99,7 +115,8 @@ test('server counts deliveries to chimney zero, misses, elapsed time, cooldown, 
   const { seed } = (await start()).state.game.round;
   assert.ok(seed > 0);
   let time = 0;
-  while (time < game.duration && !targetsFor(seed, time + game.flightMs / 1000, game.duration)[0]!.open) time += 0.5;
+  while (time < game.duration && (!targetsFor(seed, time, game.duration)[0]!.open ||
+    !targetsFor(seed, time + game.flightMs / 1000, game.duration)[0]!.open)) time += 0.25;
   const target = targetsFor(seed, time + game.flightMs / 1000, game.duration)[0]!;
   assert.ok(target.open);
   tick(time * 1000);

@@ -4,7 +4,7 @@ import {
   applyEvent, createInitialState, HOUSES, ROUND_MAX_MS, TAP_INTERVAL_MS, targetsFor, THROW_DRIFT_MS,
 } from '../../src/core/index.ts';
 import type { GameEvent, GameState } from '../../src/core/index.ts';
-import { closedChimneyAt, content, openChimneyAt } from './fixture.ts';
+import { content, openChimneyAt } from './fixture.ts';
 
 const DAY = 86_400_000;
 const { game, tapper } = content;
@@ -47,7 +47,7 @@ function throwAtOpenChimney(state: GameState, now: number, seed = 7) {
   const round = state.game.round!;
   for (let attempt = 0; attempt < 40; attempt++, now += game.cooldownMs) {
     const time = (now - round.started) / 1000;
-    const chimney = openChimneyAt(seed, time + game.flightMs / 1000);
+    const chimney = openChimneyAt(seed, time);
     if (chimney) return send(state, { type: 'throw', date: round.date, now, seed, time, x: chimney.x, y: chimney.y });
   }
   assert.fail('должен быть открытый дымоход');
@@ -86,7 +86,17 @@ test('тапалка: интервал между нажатиями и дата
   assert.equal(send(first.state, { type: 'tap', date: '2027-01-02', now: 10_000 + TAP_INTERVAL_MS }).state.tapper.count, 2);
 });
 
-test('игра: подарок в открытый дымоход засчитывается, в закрытый — промах, подарок тратится в обоих случаях', () => {
+test('игра: дым блокирует бросок даже если к приземлению печь потухнет', () => {
+  const state = begin(start(), '2027-01-02', 1_000);
+  const { x, y, open } = targetsAt(7, 1)[7]!;
+  assert.equal(open, false);
+  assert.equal(targetsAt(7, 1 + game.flightMs / 1000)[7]!.open, true);
+  fail(state, { type: 'throw', date: '2027-01-02', now: 2_000, seed: 7, time: 1, x, y }, 'CHIMNEY_HOT');
+  assert.equal(state.game.round!.gifts, game.gifts);
+  assert.equal(state.game.round!.lastThrow, 0);
+});
+
+test('игра: попадание без дыма даёт очко, при появлении дыма в полёте подарок сгорает', () => {
   const state = begin(start(), '2027-01-02', 1_000);
   const first = throwAtOpenChimney(state, 2_000);
   assert.equal(first.result.game!.hit, true);
@@ -94,11 +104,11 @@ test('игра: подарок в открытый дымоход засчиты
   assert.equal(first.result.game!.giftsLeft, game.gifts - 1);
   assert.ok(first.result.game!.chimneyId !== null && first.result.game!.chimneyId < HOUSES);
   assert.equal(first.state.game.round!.catches, 1);
-  const time = 2 + game.cooldownMs / 1000;
-  const closed = closedChimneyAt(7, time + game.flightMs / 1000);
-  assert.ok(closed);
-  const miss = send(first.state, { type: 'throw', date: '2027-01-02', now: 3_000 + game.cooldownMs, seed: 7,
-    time, x: closed.x, y: closed.y });
+  const time = 2;
+  const { x, y, open } = targetsAt(7, time)[4]!;
+  assert.equal(open, true);
+  assert.equal(targetsAt(7, time + game.flightMs / 1000)[4]!.open, false);
+  const miss = send(first.state, { type: 'throw', date: '2027-01-02', now: 3_000, seed: 7, time, x, y });
   assert.equal(miss.result.game!.hit, false);
   assert.equal(miss.result.game!.chimneyId, null);
   assert.equal(miss.result.game!.catches, 1);

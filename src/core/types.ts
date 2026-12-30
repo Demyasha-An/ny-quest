@@ -17,7 +17,7 @@ export interface GameRules {
   cooldownMs: number;
   /** Сколько летит подарок до приземления. */
   flightMs: number;
-  /** Зона поимки вокруг ребёнка в долях ширины и высоты поля. */
+  /** Зона попадания вокруг трубы в долях ширины и высоты поля. */
   catchRadius: { x: number; y: number };
 }
 

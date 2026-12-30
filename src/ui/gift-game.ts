@@ -1,7 +1,7 @@
 import './gift-game.css';
 import type { Bootstrap, EventResponse } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
-import { targetsFor } from '../core/targets.ts';
+import { chimneyOpen, nearestChimney, smokingAt, targetsFor } from '../core/targets.ts';
 import type { Target } from '../core/types.ts';
 import { t } from './strings.ts';
 
@@ -81,6 +81,8 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
   const round = data.state.game.round!;
   const { seed, date } = round;
   const targets = targetsFor(seed, 0, rules.duration);
+  const radius = rules.catchRadius;
+  const landingTime = (time: number) => time + rules.flightMs / 1000;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Небольшой запас на колебания задержки между запросами.
   const cooldown = rules.cooldownMs + 35;
@@ -107,6 +109,15 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
   }
   update(round.catches);
 
+  function warnHot(id: number) {
+    status.textContent = t.hotBlocked;
+    const el = chimneys[id];
+    if (!el || reduced) return;
+    el.classList.remove('hot');
+    void el.offsetWidth;
+    el.classList.add('hot');
+  }
+
   async function finish() {
     status.textContent = 'Сохраняем результат…';
     try {
@@ -125,24 +136,38 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
     }
     yard.classList.toggle('ready', gifts > 0 && !pending && (time - last)*1000 >= cooldown);
     for (const { id, open } of targetsFor(seed, time, rules.duration)) {
+      // open — труба потухла и принимает подарки; иначе из неё идёт дым.
       chimneys[id]!.classList.toggle('open', open);
+      chimneys[id]!.classList.toggle('burning', !open);
     }
     requestAnimationFrame(draw);
   }
   yard.onpointerdown = async event => {
     const time = elapsed();
     if (document.hidden || event.button !== 0 || !gifts || pending || (time-last)*1000 < cooldown
-      || time + rules.flightMs/1000 > rules.duration) return;
+      || landingTime(time) > rules.duration) return;
     const box = yard.getBoundingClientRect();
     const x = (event.clientX-box.left)/box.width;
     const y = (event.clientY-box.top)/box.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    // Горящая труба: подарок не тратится и запрос не уходит.
+    const targetId = nearestChimney(seed, x, y, radius);
+    if (targetId !== null && !chimneyOpen(seed, targetId, time, rules.duration)) {
+      warnHot(targetId);
+      return;
+    }
     last = time;
     pending = true;
     const gift = document.createElement('div');
     gift.className = 'flying';
     gift.innerHTML = parcel;
     yard.append(gift);
+    // Метка показывает, куда приземлится подарок.
+    const aim = document.createElement('div');
+    aim.className = 'aim';
+    aim.style.left = `${100*x}%`;
+    aim.style.top = `${100*y}%`;
+    yard.append(aim);
     const frames = Array.from({length: 17}, (_, i) => {
       const f = reduced ? 1 : i/16;
       return {
@@ -155,6 +180,11 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
       const [{ result }] = await Promise.all([send({ type:'throw', seed, date, now:Date.now(), time, x, y }), flight.finished]);
       const { hit, chimneyId, giftsLeft, catches } = result.game!;
       gifts = giftsLeft;
+      const nearest = targets.reduce((a,b) => Math.abs(x-a.x) < Math.abs(x-b.x) ? a : b);
+      const roof = nearest.y + .075;
+      // Труба задымила, пока летел подарок: он сгорает, а не падает на крышу.
+      const burned = !hit && landingTime(time) < rules.duration
+        && smokingAt(seed, landingTime(time), rules.duration, x, y, radius);
       if (hit && chimneyId !== null) {
         const burst = document.createElement('div');
         burst.className = 'burst';
@@ -162,23 +192,32 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
         chimneys[chimneyId]!.append(burst);
         setTimeout(() => burst.remove(), 650);
       } else {
-        const nearest = targets.reduce((a,b) => Math.abs(x-a.x) < Math.abs(x-b.x) ? a : b);
-        const roof = nearest.y + .075;
-        const landing = y < roof ? roof : Math.min(.97, Math.max(.715, y));
+        const landing = burned ? y : y < roof ? roof : Math.min(.97, Math.max(.715, y));
         const fallen = gift.cloneNode(true) as HTMLElement;
         fallen.classList.add('miss');
+        if (burned) fallen.classList.add('burned');
         fallen.style.left = `${100*x}%`;
         fallen.style.top = `${100*landing}%`;
         yard.append(fallen);
         if (!reduced) fallen.animate([{top:`${100*y}%`}, {top:`${100*landing}%`}], { duration: 260, easing:'ease-in' });
         setTimeout(() => fallen.remove(), 780);
       }
-      status.textContent = hit ? 'Попадание! +1' : 'Мимо! Выбери дымоход с дымом.';
+      status.textContent = hit ? t.hit : burned ? t.missBurned : y < roof ? t.missRoof : t.missSnow;
       update(catches);
-    } catch {
-      status.textContent = 'Бросок не засчитан. Попробуй ещё раз.';
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      const hot = typeof code === 'string' && code.toUpperCase() === 'CHIMNEY_HOT';
+      status.textContent = hot ? t.hotBlocked : t.failed;
+      // Отказ не тратит подарок: показываем, что он вернулся.
+      if (hot && !reduced) {
+        await gift.animate([
+          { left: `${100*x}%`, top: `${100*y}%`, transform: 'translate(-50%,-50%) scale(.75)' },
+          { left: '50%', top: '94%', transform: 'translate(-50%,-50%) scale(1)' },
+        ], { duration: 240, easing: 'ease-out' }).finished.catch(() => {});
+      }
     } finally {
       gift.remove();
+      aim.remove();
       pending = false;
     }
   };

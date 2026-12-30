@@ -1,4 +1,4 @@
-import { caughtBy } from './targets.ts';
+import { caughtBy, smokingAt } from './targets.ts';
 import type { ApplyResult, Content, EventResult, GameEvent, GameState } from './types.ts';
 
 /** Минимальный интервал между засчитанными нажатиями тапалки. */
@@ -73,6 +73,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
         || landing > game.duration) return { ok: false, error: 'bad_throw' };
       if (round.gifts <= 0) return { ok: false, error: 'no_gifts' };
       if (round.lastThrow && now - round.lastThrow < game.cooldownMs) return { ok: false, error: 'rate_limited' };
+      if (smokingAt(seed, time, game.duration, x, y, game.catchRadius)) return { ok: false, error: 'CHIMNEY_HOT' };
       const chimneyId = caughtBy(seed, landing, game.duration, x, y, game.catchRadius);
       const catches = round.catches + (chimneyId === null ? 0 : 1);
       next.game = { ...state.game, round: { ...round, gifts: round.gifts - 1, lastThrow: now, catches } };

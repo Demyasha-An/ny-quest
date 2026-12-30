@@ -38,9 +38,10 @@ test('local throws use chimney opening time at landing and report the chimney ID
   const seed = state.game.round!.seed;
   for (const open of [false, true]) {
     let time = (now - start) / 1000;
-    while (time < duration && targetsFor(seed, time + flightMs / 1000, duration)[0]!.open !== open) time += 0.5;
+    while (time < duration && (!targetsFor(seed, time, duration)[0]!.open ||
+      targetsFor(seed, time + flightMs / 1000, duration)[0]!.open !== open)) time += 0.1;
     assert.ok(time + flightMs / 1000 < duration);
-    now = start + time * 1000;
+    now = start + Math.round(time * 1000);
     const target = targetsFor(seed, time + flightMs / 1000, duration)[0]!;
     // Aim left of centre so a neighbouring open chimney cannot catch a missed gift.
     const shot = await adapter.send({ ...input, type: 'throw', seed, time, x: target.x - 0.02, y: target.y });
