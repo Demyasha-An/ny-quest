@@ -31,6 +31,8 @@ export interface GameConfig {
   /** Ссылка-приглашение в бота; пустая строка, если имя бота неизвестно. */
   inviteUrl: string;
   campaignActive: boolean;
+  /** Временный открытый режим: награды выдаются тестовыми кодами. */
+  testCodes?: boolean;
 }
 
 export type Stock = { left: number; limit: number; test: boolean };

@@ -227,13 +227,17 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
         modal(`+${benefit.value} тестовых баллов`, el('p', '', 'Баланс в кабинете не изменился.'));
         return;
       }
-      modal(t.promo, promo(code), ...(data.player.superuser ? [el('p', 'hint', t.testCodeNote)] : []));
+      modal(t.promo, promo(code), ...(testCodes() ? [el('p', 'hint', t.testCodeNote)] : []));
     });
+  }
+
+  function testCodes() {
+    return Boolean(data.player.superuser || data.config.testCodes);
   }
 
   /** Награды выдаются только при активной подписке; тестовый аккаунт проверку не проходит. */
   function canClaimRewards() {
-    return Boolean(data.player.superuser) || data.subscription?.status === 'active';
+    return testCodes() || data.subscription?.status === 'active';
   }
 
   function rewardCard(reward: Reward) {
@@ -248,7 +252,7 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
     if (status === 'claimed') {
       const code = data.codes?.[reward.id];
       details.append(code ? promo(code) : el('p', '', t.claimed));
-      if (code && data.player.superuser) details.append(el('p', '', t.testCodeNote));
+      if (code && testCodes()) details.append(el('p', '', t.testCodeNote));
     } else if (stock?.left === 0) {
       details.append(el('p', '', t.soldOutAll));
     } else if (!canClaimRewards()) {
@@ -357,6 +361,8 @@ export function mount(container: HTMLElement, adapter: GameAdapter): () => void 
       sum + (r.benefit?.type === 'points' && data.rewards[r.id] === 'claimed' ? r.benefit.value : 0), 0);
     const clickDay = visibleRewards.find(r => r.id === 'click-three');
     if (active && !canClaimRewards()) body.append(el('p', 'card test-note', t.subBanner));
+    else if (active && data.config.testCodes && !data.player.superuser)
+      body.append(el('p', 'card test-note', t.openAccess));
     if (clickDay) body.append(el('section', 'card rewards click-day', el('h2', '', t.clickDay), rewardCard(clickDay)));
     if (active) body.append(el('details', 'sources', el('summary', '', t.sources), el('p', '', t.earn)));
     for (const [kind, title] of [['days', 'Срок подписки'], ['devices', 'Устройства'],

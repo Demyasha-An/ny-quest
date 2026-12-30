@@ -24,6 +24,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
   }
   return {
     dev, port, start,
+    /** Временный режим: игра открыта всем до старта кампании, награды — тестовыми кодами. */
+    openAccess: env.OPEN_ACCESS === '1',
     rezeis: {
       origin: origin.replace(/\/$/, ''),
       key: env.REZEIS_API_KEY?.trim() || '',

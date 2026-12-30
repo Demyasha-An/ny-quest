@@ -75,7 +75,7 @@ export function api(
   const reader = createSubscriptionReader(cfg, request, clock);
   /** Награды выдаются только при активной подписке; тестовый аккаунт проверку не проходит. */
   const eligible = async (id: string, superuser: boolean) =>
-    superuser || !reader.enforced || (await reader.read(id)).status === 'active';
+    superuser || cfg.openAccess || !reader.enforced || (await reader.read(id)).status === 'active';
   const withSubscription = async (data: Bootstrap): Promise<Bootstrap> =>
     ({ ...data, subscription: await reader.read(data.player.id) });
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -122,19 +122,22 @@ export function api(
     }
     const now = clock();
     const { today, day, campaignActive } = campaign(cfg, now);
+    const live = campaignActive || cfg.openAccess;
+    const giftDay = day || 1;
     function bootstrap(id: string): Bootstrap {
       const { state, player, referralCode } = loadGame(db, id, content)!;
       const superuser = isSuper(id);
-      const gifts = db.prepare(superuser
+      const test = superuser || cfg.openAccess;
+      const gifts = db.prepare(test
         ? 'SELECT kind,code FROM test_claims WHERE player=?'
         : 'SELECT kind,code FROM gifts WHERE player=?').all(id);
       return {
         state, player: superuser ? { ...player, superuser: true } : player, content,
-        stock: stock(db, content, superuser),
-        rewards: superuser ? testRewards(db, content, id, state) : rewards(db, content, id, state),
+        stock: stock(db, content, test),
+        rewards: test ? testRewards(db, content, id, state) : rewards(db, content, id, state),
         codes: Object.fromEntries(gifts.filter(g => g.code).map(g => [String(g.kind), String(g.code)])),
         config: {
-          today, day: superuser ? day || 1 : day, campaignActive: campaignActive || superuser,
+          today, day: test ? giftDay : day, campaignActive: live || superuser, testCodes: test,
           drawAt: cfg.drawAt, cabinetUrl: cfg.cabinetUrl, startDate: cfg.start,
           inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
         },
@@ -146,7 +149,7 @@ export function api(
         : verifyTelegram(typeof data.initData === 'string' ? data.initData : '', cfg.botToken, now);
       if (!player) return fail(401, 'unauthorized');
       const initial = transaction(db, () => {
-        register(db, content, player, data.ref, campaignActive);
+        register(db, content, player, data.ref, live);
         return bootstrap(player.id);
       });
       return json(200, { token: issueSession(player.id, cfg.secret, now), bootstrap: await withSubscription(initial) });
@@ -171,36 +174,41 @@ export function api(
       });
       return json(200, await withSubscription(fresh));
     }
-    if (!campaignActive && !superuser) return fail(eventRoute ? 400 : 409, 'campaign_over');
+    if (!live && !superuser) return fail(eventRoute ? 400 : 409, 'campaign_over');
     if (!eventRoute) {
       const rewardId = typeof data.reward === 'string' ? data.reward : data.kind;
       if (!isReward(content, rewardId)) return fail(400, 'bad_reward');
+      const test = superuser || cfg.openAccess;
+      // Баллы — только тестовый обмен тестового аккаунта, даже в открытом режиме.
+      if (!superuser && content.rewards.find(reward => reward.id === rewardId)?.benefit?.type === 'points')
+        return fail(403, 'forbidden');
       // Проверяем до транзакции: внешний запрос не должен держать базу заблокированной.
       if (!(await eligible(id, superuser))) return fail(403, 'subscription_required');
       const result = transaction(db, () => {
         const state = loadGame(db, id, content)!.state;
-        const outcome = superuser ? testClaim(db, content, id, state, rewardId) : claim(db, content, id, state, rewardId);
+        const outcome = test ? testClaim(db, content, id, state, rewardId) : claim(db, content, id, state, rewardId);
         if ('error' in outcome) return outcome;
         save(db, id, outcome.state);
         return {
           code: outcome.code,
-          stock: stock(db, content, superuser),
+          stock: stock(db, content, test),
           state: outcome.state,
-          rewards: superuser ? testRewards(db, content, id, outcome.state) : rewards(db, content, id, outcome.state),
+          rewards: test ? testRewards(db, content, id, outcome.state) : rewards(db, content, id, outcome.state),
         };
       });
       return json('error' in result ? 409 : 200, result);
     }
-    const event = clientEvent(data.event, today, superuser ? day || 1 : day, content.quests[0]?.id ?? '', now);
+    const event = clientEvent(data.event, today, superuser || cfg.openAccess ? giftDay : day, content.quests[0]?.id ?? '', now);
     if (!event) return fail(400, 'unknown_event');
+    const test = superuser || cfg.openAccess;
     const response = transaction(db, () => {
       const result = applyEvent(content, loadGame(db, id, content)!.state, event);
       if (!result.ok) return { error: result.error };
       save(db, id, result.state);
       return {
         state: result.state, result: result.result,
-        stock: stock(db, content, superuser),
-        rewards: superuser ? testRewards(db, content, id, result.state) : rewards(db, content, id, result.state),
+        stock: stock(db, content, test),
+        rewards: test ? testRewards(db, content, id, result.state) : rewards(db, content, id, result.state),
       } satisfies EventResponse;
     });
     json('error' in response ? 400 : 200, response);

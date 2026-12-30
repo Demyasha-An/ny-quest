@@ -173,6 +173,30 @@ test('arcade migration keeps balances, rewards and battle wins after the first t
   assert.equal(current.state.sceneId, null);
 });
 
+test('open access: everyone plays before the start, gets test codes, real pools and points stay closed', async t => {
+  const s = await setup(t, content, fetch, {
+    OPEN_ACCESS: '1', REZEIS_ORIGIN: 'https://panel.example.org', REZEIS_API_KEY: 'test-only',
+  });
+  const { token, bootstrap } = await s.login('friend');
+  assert.equal(bootstrap.config.campaignActive, true);
+  assert.equal(bootstrap.config.testCodes, true);
+  assert.ok(bootstrap.config.day >= 1);
+  assert.equal(bootstrap.player.superuser, undefined);
+  s.db.prepare(`UPDATE players SET state=json_set(state,'$.sparks',1000,'$.clicker.unlocked',json('true')) WHERE id='dev:friend'`).run();
+  await s.json(`/admin/codes?token=${s.cfg.adminToken}&kind=day`, 'REAL-1');
+  const prize = await s.claim(token, 'click-three', 200);
+  assert.equal(prize.code, 'TEST-CLICK-THREE');
+  assert.equal(prize.state.sparks, 1000);
+  assert.equal(prize.stock['click-three'].test, true);
+  assert.equal((await s.claim(token, 'points-10', 403)).error, 'forbidden');
+  assert.equal((await s.json('/api/reset', {}, token, 403)).error, 'forbidden');
+  assert.equal((await s.event(token, { type: 'tap' })).state.clicker.count, 1);
+  assert.equal((await s.event(token, { type: 'claimDaily' })).result.gift.day, bootstrap.config.day);
+  assert.equal(s.db.prepare('SELECT count(*) n FROM gifts').get()?.n, 0);
+  assert.equal(s.db.prepare('SELECT count(*) n FROM codes').get()?.n, 1);
+  assert.equal(s.db.prepare('SELECT count(*) n FROM test_claims').get()?.n, 1);
+});
+
 test('rewards need an active subscription: nothing is spent, issued or cached on failure', async t => {
   let calls = 0;
   let panel: 'ACTIVE' | 'EXPIRED' | 'down' = 'EXPIRED';
@@ -235,7 +259,7 @@ test('catalogue: retired pools cannot be redeemed, points are a test-only exchan
   assert.ok(before >= 200);
   for (const id of ['traffic', 'basic', 'secret', 'duel'])
     assert.equal((await s.claim(token, id, 400)).error, 'bad_reward');
-  assert.equal((await s.claim(token, 'points-10')).error, 'reward_locked');
+  assert.equal((await s.claim(token, 'points-10', 403)).error, 'forbidden');
   await s.json(`/admin/codes?token=${s.cfg.adminToken}&kind=points-10`, 'NOT-A-PROMO', '', 400);
   assert.equal((await s.bootstrap(token)).state.sparks, before);
   s.cfg.superusers.push('dev:shop');
