@@ -7,9 +7,10 @@ export function mountClicker(body: HTMLElement, data: Bootstrap, tap: () => Prom
   const { goal, points: amount } = data.content.tapper;
   const card = document.createElement('section');
   card.className = 'card clicker';
-  card.innerHTML = `<div class="row"><h2>Сфера d3mvpn</h2><b class="reward">+${points(amount)}</b></div>
-    <button class="sphere" aria-label="Нажать на сферу">${logo}</button>
-    <div class="row"><span></span><b></b></div><progress max="${goal}" aria-label="Прогресс до цели"></progress>`;
+  card.innerHTML = `<div class="row"><h2>Волшебный шар</h2><b class="reward">+${points(amount)}</b></div>
+    <button class="sphere" aria-label="Нажать на шар">${logo}</button>
+    <div class="row"><span></span><b></b></div><progress max="${goal}" aria-label="Прогресс до цели"></progress>
+    <p class="note"></p>`;
   body.append(card);
   const sphere = card.querySelector('button')!;
   function update() {
@@ -17,9 +18,12 @@ export function mountClicker(body: HTMLElement, data: Bootstrap, tap: () => Prom
     const done = doneDate === data.config.today;
     const total = count === goal && !done ? 0 : count;
     sphere.disabled = done || !data.config.campaignActive;
-    card.querySelector('span')!.textContent = done ? 'Баллы начислены' : 'Нажимай на сферу';
+    card.querySelector('span')!.textContent = done ? 'Баллы начислены' : 'Нажимай на шар';
     card.querySelector('.row:last-of-type b')!.textContent = `${total} / ${goal}`;
     card.querySelector('progress')!.value = total;
+    card.querySelector('.note')!.textContent = done
+      ? 'Сегодня баллы уже начислены. Возвращайся завтра — начнётся новый набор.'
+      : `${goal} нажатий дают ${points(amount)} Rezeis, не больше одного раза в день. Незавершённый прогресс сохранится до завтра. Баллы появятся в кабинете в течение суток.`;
   }
   update();
   let last = -Infinity;
