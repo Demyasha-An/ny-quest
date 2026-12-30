@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-function origin(value, name) {
+export function origin(value, name) {
   const url = URL.parse(value);
   if (!url || ![url.origin, `${url.origin}/`].includes(value) ||
       !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
@@ -16,9 +16,9 @@ function origin(value, name) {
   return url.origin;
 }
 
-async function request(url, body, token) {
+export async function request(url, body, token, method = body ? 'POST' : 'GET') {
   const response = await fetch(url, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
       ...(token && { Authorization: `Bearer ${token}` }),
@@ -31,7 +31,7 @@ async function request(url, body, token) {
   return response;
 }
 
-async function login(panel) {
+export async function login(panel) {
   if (!process.stdin.isTTY) throw new Error('Вход возможен только в интерактивном терминале');
   // Не выводим ввод или управляющие последовательности readline в терминал.
   const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
@@ -148,7 +148,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+if (import.meta.main) main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

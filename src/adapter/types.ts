@@ -42,6 +42,8 @@ export interface Bootstrap {
   subscription?: Subscription;
   /** Баллы, которые ещё не перенесены в кабинет. */
   pendingPoints?: number;
+  earnedDays?: number;
+  pendingDays?: number;
   /** Коды, которые игрок уже получил: призы розыгрыша и выдачи прошлых версий. */
   codes?: Record<string, string>;
   config: GameConfig;

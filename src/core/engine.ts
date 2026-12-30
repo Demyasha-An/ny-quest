@@ -14,6 +14,13 @@ function validDate(date: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
+export function visit(state: GameState, today: string): GameState {
+  const { date, days } = state.streak;
+  if (!validDate(today) || (date && today <= date)) return state;
+  const consecutive = date && Date.parse(today) - Date.parse(date) === 86_400_000;
+  return { ...state, streak: { date: today, days: consecutive ? days + 1 : 1 } };
+}
+
 function validSeed(seed: number): boolean {
   return Number.isSafeInteger(seed) && seed >= 1 && seed <= 0xffffffff;
 }
@@ -24,7 +31,12 @@ function validSeed(seed: number): boolean {
  */
 export function applyEvent(content: Content, state: GameState, event: GameEvent): ApplyResult {
   const next: GameState = { ...state, tapper: { ...state.tapper }, game: { ...state.game } };
-  const result: EventResult = { pointsGained: 0, tapperDone: false, game: null };
+  if ('date' in event) {
+    if (state.streak.date && event.date < state.streak.date) return { ok: false, error: 'bad_date' };
+    next.streak = visit(state, event.date).streak;
+  }
+  const boost = Math.max(0, Math.min(2, next.streak.days - 1));
+  const result: EventResult = { pointsGained: 0, ratingGained: 0, daysGained: 0, tapperDone: false, game: null };
   const { game } = content;
 
   switch (event.type) {
@@ -35,12 +47,15 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
         return { ok: false, error: 'bad_date' };
       if (prev.lastTap && now - prev.lastTap < TAP_INTERVAL_MS) return { ok: false, error: 'rate_limited' };
       // Незавершённый цикл переносится на следующий день, завершённый начинается заново.
-      const count = prev.date === date || prev.count < content.tapper.goal ? prev.count + 1 : 1;
-      if (count > content.tapper.goal) return { ok: false, error: 'already_claimed' };
-      const done = count === content.tapper.goal && prev.doneDate !== date;
-      next.tapper = { date, count, lastTap: now, doneDate: done ? date : prev.doneDate };
+      if (prev.doneDate === date) return { ok: false, error: 'already_claimed' };
+      const todayTaps = prev.date === date ? prev.todayTaps + 1 : 1;
+      const extra = boost && todayTaps % (10 / boost) === 0 ? 1 : 0;
+      const start = prev.count < content.tapper.goal ? prev.count : 0;
+      const count = Math.min(content.tapper.goal, start + 1 + extra);
+      const done = count === content.tapper.goal;
+      next.tapper = { date, count, todayTaps, realTaps: prev.realTaps + 1, lastTap: now, doneDate: done ? date : prev.doneDate };
       if (done) {
-        result.pointsGained = content.tapper.points;
+        result.daysGained = content.tapper.days;
         result.tapperDone = true;
       }
       break;
@@ -77,7 +92,7 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       const chimneyId = caughtBy(seed, landing, game.duration, x, y, game.catchRadius);
       const catches = round.catches + (chimneyId === null ? 0 : 1);
       next.game = { ...state.game, round: { ...round, gifts: round.gifts - 1, lastThrow: now, catches } };
-      result.game = { hit: chimneyId !== null, chimneyId, catches, giftsLeft: round.gifts - 1, finished: false, newBest: false };
+      result.game = { hit: chimneyId !== null, chimneyId, catches, giftsLeft: round.gifts - 1, finished: false, newBest: false, bonus: 0 };
       break;
     }
     case 'roundFinish': {
@@ -92,21 +107,33 @@ export function applyEvent(content: Content, state: GameState, event: GameEvent)
       // При равном счёте лучший результат остаётся за тем, кто набрал его раньше.
       const catches = round.catches;
       const newBest = !state.game.best || catches > state.game.best.catches;
-      next.game = { ...state.game, best: newBest ? { catches, at: now } : state.game.best, round: null };
-      result.game = { hit: false, chimneyId: null, catches, giftsLeft: round.gifts, finished: true, newBest };
+      const bonus = catches > 0 && state.game.bonusDate !== date ? boost : 0;
+      result.ratingGained = catches + bonus;
+      next.game = { ...state.game, best: newBest ? { catches, at: now } : state.game.best,
+        bonusDate: bonus ? date : state.game.bonusDate, round: null };
+      result.game = { hit: false, chimneyId: null, catches, giftsLeft: round.gifts, finished: true, newBest, bonus };
       break;
     }
     case 'referral':
-      next.referrals += 1;
-      result.pointsGained = content.referral.inviter;
+    case 'invited': {
+      if (!Number.isSafeInteger(event.now) || event.now <= 0) return { ok:false, error:'bad_date' };
+      if (event.type === 'referral') {
+        if (state.referrals >= content.referral.maxFriends) return { ok:false, error:'referral_limit' };
+        next.referrals++;
+        result.ratingGained = content.referral.inviter;
+      } else {
+        result.ratingGained = content.referral.invited;
+      }
       break;
-    case 'invited':
-      result.pointsGained = content.referral.invited;
-      break;
+    }
     default:
       return { ok: false, error: 'unknown_event' };
   }
 
-  next.points = state.points + result.pointsGained;
+  // Нулевая попытка ставит игрока в таблицу, но не меняет время уже достигнутой суммы.
+  const prior = state.game.total;
+  if (result.ratingGained > 0 || (result.game?.finished && !prior)) {
+    next.game.total = { catches: (prior?.catches ?? 0) + result.ratingGained, at: event.now };
+  }
   return { ok: true, state: next, result };
 }

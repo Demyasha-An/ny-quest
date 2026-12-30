@@ -11,7 +11,8 @@ test('local adapter owns state, clock and round seed; provides ranking, prizes a
   const adapter = createDevAdapter({ content, clock: () => now });
   const input = { date: '', now: 0 };
   await adapter.send({ type: 'tap', ...input });
-  assert.equal((await adapter.bootstrap()).pendingPoints, content.tapper.points);
+  assert.equal((await adapter.bootstrap()).pendingPoints, 0);
+  assert.equal((await adapter.bootstrap()).pendingDays, 3);
   const { state } = await adapter.send({ type: 'roundStart', seed: -1, ...input });
   const seed = state.game.round!.seed;
   assert.ok(seed > 0);
@@ -22,7 +23,7 @@ test('local adapter owns state, clock and round seed; provides ranking, prizes a
   assert.equal((await adapter.leaderboard()).me?.catches, 0);
   assert.deepEqual((await adapter.prizes()).list, content.prizes);
   assert.equal((await adapter.subscription()).status, 'disabled');
-  await assert.rejects(adapter.send({ type: 'referral' }), /unknown_event/);
+  await assert.rejects(adapter.send({ type: 'referral', now }), /unknown_event/);
   assert.equal((await adapter.reset!()).pendingPoints, 0);
   assert.equal((await adapter.leaderboard()).total, 0);
 });

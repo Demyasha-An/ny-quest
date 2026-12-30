@@ -5,8 +5,9 @@ import { mountClicker } from './clicker.ts';
 import { giftBox } from './gift-box.ts';
 import { parcel, play } from './gift-game.ts';
 import { logo } from './logo.ts';
+import { dayBonus, isTest, ratingPoints, streak } from './rewards.ts';
 import { beforeStart, mskDate } from './refresh.ts';
-import { points, t } from './strings.ts';
+import { days, scores, t } from './strings.ts';
 import { mountSubscription } from './subscription.ts';
 
 type Tab = keyof typeof t.tabs;
@@ -92,13 +93,16 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     finally { busy = false; }
   }
 
+  function displayScore(value: number) {
+    for (const counter of root.querySelectorAll('.balance b, [data-rating]')) counter.textContent = String(value);
+  }
+
   // Ответы на быстрые нажатия не должны перезаписывать более новое состояние.
   function send(event: GameEvent) {
     const pending = queue.then(async () => {
       const response = await adapter.send(event);
       data.state = response.state;
-      const counter = root.querySelector('.balance b');
-      if (counter) counter.textContent = points(data.state.points);
+      displayScore(ratingPoints(data.state));
       return response;
     });
     queue = pending.then(() => {}, () => {});
@@ -110,9 +114,9 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     window.clearInterval(clock);
     root.innerHTML = `<div class="layout"><header><div class="brand">${logo}d3mvpn</div>
       <div class="countdown" role="timer" aria-live="off" aria-label="Время до розыгрыша призов"><span>До розыгрыша</span><b></b></div>
-      <button class="balance" aria-label="Баллы d3mvpn, открыть профиль">${glyph('points')}<b>${points(data.state.points)}</b></button>
+      <button class="balance" aria-label="Очки рейтинга, открыть рейтинг">${glyph('rating')}<span>Очки</span><b>${ratingPoints(data.state)}</b></button>
       </header><main></main><nav aria-label="Разделы"></nav></div>`;
-    root.querySelector('button')!.onclick = () => show('profile');
+    root.querySelector<HTMLElement>('.balance')!.onclick = () => show('rating');
     const left = root.querySelector<HTMLElement>('.countdown b')!;
     const tick = () => { left.textContent = untilDraw(); };
     tick();
@@ -152,10 +156,14 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     });
     const game = document.createElement('section');
     game.className = 'card preview';
+    const today = data.config.today;
+    const bonus = dayBonus(data.state, today);
     game.innerHTML = `<div class="panorama">${winter()}<div>${parcel}</div></div>
       <h2>${t.game}</h2><p>${t.hint}</p>
       <div class="stats"><div>Попыток сегодня<b>${remaining()} из ${data.content.game.attemptsPerDay}</b></div>
-      <div>Лучший результат<b>${data.state.game.best?.catches ?? '—'}</b></div></div>`;
+      <div>Очки рейтинга<b data-rating>${ratingPoints(data.state)}</b></div></div>
+      <p class="bonus">${bonus ? `Бонус дня: +${bonus} за первую попытку с попаданием`
+        : data.state.game.bonusDate === today ? 'Бонус дня получен' : 'Бонус дня: со 2-го дня серии'}</p>`;
     playAction(game, t.play);
     body.append(game);
   }
@@ -170,12 +178,13 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
       await send({type:'roundStart', now: Date.now(), date: data.config.today, seed: 1});
       root.innerHTML = '<main class="arena"></main>';
       window.scrollTo(0, 0);
-      play(root.querySelector('main')!, data, send, (best, catches) => {
+      play(root.querySelector('main')!, data, send, game => {
         busy = false;
         const body = shell('hub');
         body.innerHTML = `<section class="card result">${parcel}
-          <h1>${best ? 'Новый рекорд!' : 'Игра окончена'}</h1>
-          <h2>Попаданий: ${catches}</h2><p>Лучший результат: ${data.state.game.best?.catches ?? catches}</p>
+          <h1>Попытка завершена</h1>
+          <h2>Попаданий: ${game.catches}</h2>${game.bonus ? `<p>Бонус за серию: +${game.bonus}</p>` : ''}
+          <p>Очки рейтинга: ${ratingPoints(data.state)}</p>
           <p>Осталось попыток: ${remaining()}</p></section>`;
         const panel = body.querySelector('section')!;
         playAction(panel, t.replay);
@@ -185,15 +194,19 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
   }
 
   async function rating(body: HTMLElement) {
+    await queue;
     const { top, me } = await adapter.leaderboard();
+    if (!body.isConnected) return;
+    if (me) displayScore(me.catches);
     body.innerHTML = `<h1>Рейтинг</h1><section class="card">
       <div class="row"><h2>Моё место</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
-      <p>${me ? `Попаданий: ${me.catches}` : data.player.superuser || data.player.id.startsWith('dev:')
-        ? 'Тестовый аккаунт не участвует в рейтинге.' : 'Заверши попытку, чтобы попасть в рейтинг.'}</p></section>
+      <p>${me ? `Очков: ${me.catches}` : data.player.superuser || data.player.id.startsWith('dev:')
+        ? 'Тестовый аккаунт не участвует в рейтинге.' : 'Заверши попытку, чтобы попасть в рейтинг.'}</p>
+      <p class="rule">Складываем очки всех завершённых попыток, бонусы серии и очки за друзей. При равенстве выше тот, кто набрал сумму раньше.</p></section>
       <section class="card"><h2>Топ-20</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
       <tbody>${top.slice(0,20).map(p => `<tr class="${me?.place === p.place ? 'mine' : ''}"><td>${p.place}</td>
       <td>${escape(p.name)}</td><td>${p.catches}</td></tr>`).join('')}</tbody></table>` : '<p>Здесь появятся первые результаты.</p>'}</section>`;
-    playAction(body.querySelector('section')!, t.replay);
+    playAction(body.querySelector('section')!, remaining() === data.content.game.attemptsPerDay ? t.play : t.replay);
   }
 
   async function prizes(body: HTMLElement) {
@@ -225,18 +238,27 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     const fresh = await adapter.bootstrap();
     if (!body.isConnected) return;
     data = fresh;
-    const { player, config, state, codes, pendingPoints, content } = data;
+    displayScore(ratingPoints(data.state));
+    const { player, config, state, codes, pendingPoints, earnedDays, pendingDays, content } = data;
     const { inviter, invited, minTaps, maxFriends } = content.referral;
+    const series = streak(state, config.today);
     body.innerHTML = `<h1>Профиль</h1><section class="card"><h2>${escape(player.name)}</h2>
-      <div class="row">Всего баллов d3mvpn<b>${state.points}</b></div>
-      <div class="row">Ожидают переноса в кабинет<b>${pendingPoints ?? 0}</b></div></section>`;
+      <div class="row">Дней к подписке<b>${earnedDays ?? 0}</b></div>
+      <div class="row">Ожидают переноса<b>${pendingDays ?? 0}</b></div>
+      <p>${isTest(data) ? 'Тест: дни не начисляются.' : 'Дни переносит администратор.'}</p>
+      <div class="row">Серия<b>${series.days ? `${days(series.days)}${series.boost ? ` · +${series.boost}%` : ''}` : 'прервана'}</b></div>
+      <div class="row">Очки рейтинга<b>${ratingPoints(state)}</b></div></section>
+      ${state.points > 0 || (pendingPoints ?? 0) > 0 ? `<section class="card"><h2>Архив начислений</h2>
+      <p>Эти баллы d3mvpn не входят в рейтинг.</p>
+      <div class="row">Всего<b>${state.points}</b></div>
+      <div class="row">Ожидают переноса в кабинет<b>${pendingPoints ?? 0}</b></div></section>` : ''}`;
     mountSubscription(body, config.cabinetUrl, adapter);
     const friends = document.createElement('section');
     friends.className = 'card';
     friends.innerHTML = `<div class="row"><h2>Друзья</h2><b>${state.referrals} из ${maxFriends}</b></div>`;
     if (config.inviteUrl) {
-      friends.insertAdjacentHTML('beforeend', `<p>Когда друг нажмёт на сферу ${minTaps} раз, ты получишь ${points(inviter)}, а друг — ${points(invited)}.</p>`);
-      friends.append(button('Пригласить друга', () => adapter.share(t.share, config.inviteUrl)), copyField(config.inviteUrl, 'Скопировать ссылку'));
+      friends.insertAdjacentHTML('beforeend', `<p>В рейтинг: тебе +${scores(inviter)}, другу +${scores(invited)}. Вы оба должны участвовать, а друг — нажать на шар ${minTaps} раз. Бонусные нажатия не считаются.</p>`);
+      friends.append(button('Пригласить друга', () => adapter.share(`${t.share} Нажми на шар ${minTaps} раз и получи +${scores(invited)} в рейтинг.`, config.inviteUrl)), copyField(config.inviteUrl, 'Скопировать ссылку'));
     } else friends.insertAdjacentHTML('beforeend','<p>Приглашения пока недоступны.</p>');
     body.append(friends);
     const history = document.createElement('section');

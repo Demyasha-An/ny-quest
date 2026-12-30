@@ -1,4 +1,4 @@
-import { applyEvent, createInitialState } from '../core/index.ts';
+import { applyEvent, createInitialState, visit } from '../core/index.ts';
 import type { Content } from '../core/types.ts';
 import type { Bootstrap, GameAdapter } from './types.ts';
 import { shareUrl } from './telegram.ts';
@@ -24,11 +24,14 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
   const drawAt = options.drawAt ?? `${date()}T20:00:00+03:00`;
   const player = { id: 'dev', name: 'Игрок', superuser: options.superuser };
   let state = createInitialState(content);
+  let days = 0;
   async function bootstrap(): Promise<Bootstrap> {
     const today = date();
+    state = visit(state, today);
     const day = options.day ?? Math.max(0, 1 + (Date.parse(today) - Date.parse(startDate)) / 86400000);
     return {
       player, content, state: structuredClone(state), codes: {}, pendingPoints: state.points,
+      earnedDays: days, pendingDays: days,
       subscription: { status: 'disabled' },
       config: {
         today, day, drawAt, startDate, openAccess: true, campaignActive: options.campaignActive ?? day > 0,
@@ -47,15 +50,16 @@ export function createDevAdapter(options: DevAdapterOptions): GameAdapter {
       const applied = applyEvent(content, state, input);
       if (!applied.ok) throw new ApiError(400, applied.error);
       state = applied.state;
+      days += applied.result.daysGained;
       return { state: structuredClone(state), result: applied.result };
     },
     async leaderboard() {
-      const me = state.game.best ? { place: 1, name: player.name, catches: state.game.best.catches } : null;
+      const me = state.game.total ? { place: 1, name: player.name, catches: state.game.total.catches } : null;
       return { me, top: me ? [me] : [], total: Number(!!me) };
     },
     async prizes() { return { list: content.prizes, drawAt, drawn: false, mine: null }; },
     async subscription() { return { status: 'disabled' }; },
-    async reset() { state = createInitialState(content); return bootstrap(); },
+    async reset() { state = createInitialState(content); days = 0; return bootstrap(); },
     share(text, url) { if (typeof window !== 'undefined') window.open(shareUrl(text, url), '_blank', 'noopener'); },
     openUrl(url) { if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener'); },
   };

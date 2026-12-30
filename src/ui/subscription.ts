@@ -8,11 +8,11 @@ function describe(info: Subscription) {
     case 'inactive': return 'Подписка неактивна';
     case 'active': {
       if (info.trial) return 'Пробный период';
-      if (!info.expiresAt) return 'Платная подписка активна';
+      if (!info.expiresAt) return 'Подписка активна';
       const date = new Date(info.expiresAt).toLocaleDateString('ru-RU', {
         day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Moscow',
       });
-      return `Платная подписка до ${date}`;
+      return `Подписка активна до ${date}`;
     }
   }
 }

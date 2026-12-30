@@ -11,14 +11,14 @@ test('набор валиден', () => {
 
 const invalid: Record<string, (c: Content) => void> = {
   'цель тапалки': c => { c.tapper.goal = 0; },
-  'баллы за цель': c => { c.tapper.points = 0; },
+  'дни за цель': c => { c.tapper.days = 0; },
   'попытки в сутки': c => { c.game.attemptsPerDay = 11; },
   'длительность': c => { c.game.duration = 5; },
   'подарки': c => { c.game.gifts = 0; },
   'интервал бросков': c => { c.game.cooldownMs = 10; },
   'время полёта': c => { c.game.flightMs = 5000; },
   'зона поимки': c => { c.game.catchRadius.x = 2; },
-  'баллы за друга': c => { c.referral.inviter = 0; },
+  'очки за друга': c => { c.referral.inviter = 0; },
   'нет призов': c => { c.prizes = []; },
   'повторный id приза': c => { c.prizes[1]!.id = c.prizes[0]!.id; },
   'пересечение мест': c => { c.prizes[1]!.places = [1, 2]; },
@@ -57,6 +57,7 @@ test('миграция чинит неверные поля и сохраняе�
   assert.equal(state.tapper.count, content.tapper.goal);
   assert.equal(state.game.attempts, content.game.attemptsPerDay);
   assert.deepEqual(state.game.best, { catches: 12, at: 777 });
+  assert.equal(state.game.total, null);
   assert.equal(state.game.round, null);
   assert.equal(state.points, 70);
   const zero = migrateState(content, { game: { best: { catches: 0, at: 500 } } });

@@ -1,9 +1,9 @@
 export type { Target } from './targets.ts';
 
-/** Тапалка: сколько нажатий нужно за цикл и сколько баллов он приносит. */
+/** Цель прогресса и число дней продления подписки. */
 export interface TapperRules {
   goal: number;
-  points: number;
+  days: number;
 }
 
 /** Игра «Подари подарок»: попытки, подарки и правила броска. */
@@ -21,7 +21,7 @@ export interface GameRules {
   catchRadius: { x: number; y: number };
 }
 
-/** Реферальная программа: баллы за приглашённого друга и условия зачёта. */
+/** Реферальная программа: очки рейтинга за приглашение и условия зачёта. */
 export interface ReferralRules {
   inviter: number;
   invited: number;
@@ -60,10 +60,12 @@ export interface Content {
 export interface TapperState {
   /** Дата МСК последнего нажатия. */
   date: string | null;
-  /** Нажатий в текущем цикле; незавершённый цикл переносится на следующий день. */
+  /** Прогресс с учётом ускорения; незавершённый цикл переносится. */
   count: number;
+  realTaps: number;
+  todayTaps: number;
   lastTap: number;
-  /** Дата, за которую дневная цель уже выполнена и баллы начислены. */
+  /** Дата, за которую дневная цель уже выполнена. */
   doneDate: string | null;
 }
 
@@ -88,11 +90,14 @@ export interface GameProgress {
   /** Сколько попыток начато за эту дату. */
   attempts: number;
   best: Best | null;
+  total: Best | null;
+  bonusDate: string | null;
   round: Round | null;
 }
 
 export interface GameState {
   contentVersion: number;
+  streak: { date: string | null; days: number };
   tapper: TapperState;
   game: GameProgress;
   /** Баллы, начисленные по реестру игры. */
@@ -106,10 +111,9 @@ export type GameEvent =
   /** Бросок подарка в точку (x, y) на секунде time от начала попытки. */
   | { type: 'throw'; date: string; now: number; seed: number; time: number; x: number; y: number }
   | { type: 'roundFinish'; date: string; now: number; seed: number }
-  /** Только сервер: друг подтверждён, пригласившему начисляются баллы. */
-  | { type: 'referral' }
-  /** Только сервер: приглашённый друг получает свои баллы. */
-  | { type: 'invited' };
+  /** Только сервер: подтверждение приглашения и очки рейтинга для каждой стороны. */
+  | { type: 'referral'; now: number }
+  | { type: 'invited'; now: number };
 
 export interface GameResult {
   /** Бросок: попал ли подарок в дымоход. */
@@ -120,10 +124,13 @@ export interface GameResult {
   /** Попытка закончена этим событием. */
   finished: boolean;
   newBest: boolean;
+  bonus: number;
 }
 
 export interface EventResult {
   pointsGained: number;
+  ratingGained: number;
+  daysGained: number;
   /** Дневная цель тапалки достигнута этим нажатием. */
   tapperDone: boolean;
   game: GameResult | null;

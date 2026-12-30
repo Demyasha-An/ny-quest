@@ -2,13 +2,13 @@ export const t = {
   tabs: { hub: 'Главная', rating: 'Рейтинг', gift: 'Призы', profile: 'Профиль' },
   gate: {
     channel: 'Подпишись на канал, чтобы участвовать',
-    subscription: 'Участие доступно с платной подпиской',
+    subscription: 'Нужна активная подписка d3mvpn. Пробная не подходит.',
     unavailable: 'Не удалось проверить участие, попробуй позже',
   },
   game: 'Подари подарок',
   play: 'Играть',
   replay: 'Играть ещё раз',
-  hint: 'Целься в подсвеченные трубы без дыма. Попадание — 1 очко. Если за время полёта появится дым, подарок сгорит.',
+  hint: 'Целься в трубы без дыма. Попадание — 1 очко. Дым при приземлении — подарок сгорит.',
   hit: 'Попадание! +1',
   missRoof: 'Мимо — подарок упал на крышу.',
   missSnow: 'Мимо — подарок упал в снег.',
@@ -18,12 +18,21 @@ export const t = {
   limit: 'Новые попытки завтра',
   retry: 'Повторить',
   error: 'Не удалось загрузить данные',
-  share: 'Давай дарить подарки вместе в d3mvpn!',
+  share: 'Присоединяйся к игре «Подари подарок» от d3mvpn!',
 };
 
-export function points(n: number) {
+function plural(n: number, forms: [string, string, string]) {
   const end = n % 10;
-  const unit = n % 100 >= 11 && n % 100 <= 14 ? 'баллов'
-    : end === 1 ? 'балл' : end >= 2 && end <= 4 ? 'балла' : 'баллов';
+  const unit = n % 100 >= 11 && n % 100 <= 14 ? forms[2]
+    : end === 1 ? forms[0] : end >= 2 && end <= 4 ? forms[1] : forms[2];
   return `${n} ${unit}`;
+}
+
+
+export function days(n: number) {
+  return plural(n, ['день', 'дня', 'дней']);
+}
+
+export function scores(n: number) {
+  return plural(n, ['очко', 'очка', 'очков']);
 }

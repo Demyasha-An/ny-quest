@@ -50,6 +50,14 @@ export function openDb(path: string) {
       prize TEXT NOT NULL, code TEXT UNIQUE NOT NULL, FOREIGN KEY(code,prize) REFERENCES codes(code,kind)
     );
     CREATE TABLE IF NOT EXISTS attempts(player TEXT PRIMARY KEY REFERENCES players(id), total INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS days_ledger(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL REFERENCES players(id),
+      days INTEGER NOT NULL, ref TEXT NOT NULL, created INTEGER NOT NULL,
+      credited INTEGER NOT NULL DEFAULT 0, UNIQUE(player,ref)
+    );
+    CREATE TABLE IF NOT EXISTS resets(
+      player TEXT PRIMARY KEY, snapshot TEXT NOT NULL, created INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS referral_counts ON referrals(host, confirmed);
   `);
   return db;
@@ -153,18 +161,39 @@ export function record(db: DatabaseSync, player: string, delta: number, reason: 
     .run(player, delta, reason, ref, now);
 }
 
-// Called only inside the event transaction, after checking eligibility outside the lock.
+/** Дни тапалки: одна строка на игрока и дату, повтор за дату не создаётся. */
+export function recordDays(db: DatabaseSync, player: string, days: number, ref: string, now: number) {
+  return Number(db.prepare('INSERT INTO days_ledger(player,days,ref,created) VALUES(?,?,?,?) ON CONFLICT(player,ref) DO NOTHING')
+    .run(player, days, ref, now).changes);
+}
+
+/**
+ * Разовый сброс игровых полей при настоящем старте кампании. Баллы, рефералы и
+ * старые состояния (snapshot) остаются: тестовое до старта не должно влиять на турнир.
+ */
+export function resetForCampaign(db: DatabaseSync, content: Content, now: number) {
+  const fresh = createInitialState(content);
+  const snapshot = db.prepare('INSERT OR REPLACE INTO resets(player,snapshot,created) VALUES(?,?,?)');
+  const update = db.prepare('UPDATE players SET state=? WHERE id=?');
+  for (const row of db.prepare('SELECT id,state FROM players').all()) {
+    const raw = String(row.state);
+    const state = migrateState(content, JSON.parse(raw));
+    snapshot.run(String(row.id), raw, now);
+    update.run(JSON.stringify({ ...state, streak: fresh.streak, tapper: fresh.tapper, game: fresh.game }), String(row.id));
+  }
+}
+
+// Called only inside the event transaction, after strict eligibility checks outside the lock.
 export function confirm(db: DatabaseSync, content: Content, host: string, guest: string, state: GameState, now: number) {
-  if (state.tapper.count < content.referral.minTaps && !state.tapper.doneDate) return null;
+  if (state.tapper.realTaps < content.referral.minTaps) return null;
   const count = db.prepare('SELECT count(*) n FROM referrals WHERE host=? AND confirmed=1').get(host)!;
   if (Number(count.n) >= content.referral.maxFriends) return null;
+  // Друг приносит рейтинг, а не баллы: новые строки points_ledger не создаются.
+  const inviter = applyEvent(content, loadGame(db, host, content)!.state, { type: 'referral', now });
+  const invited = applyEvent(content, state, { type: 'invited', now });
+  if (!inviter.ok || !invited.ok) return null;
   const changed = db.prepare('UPDATE referrals SET confirmed=1 WHERE guest=? AND host=? AND confirmed=0').run(guest, host);
   if (!changed.changes) return null;
-  const inviter = applyEvent(content, loadGame(db, host, content)!.state, { type: 'referral' });
-  const invited = applyEvent(content, state, { type: 'invited' });
-  if (!inviter.ok || !invited.ok) throw new Error('Referral failed');
   save(db, host, inviter.state);
-  record(db, host, inviter.result.pointsGained, 'referral', guest, now);
-  record(db, guest, invited.result.pointsGained, 'invited', host, now);
   return invited;
 }

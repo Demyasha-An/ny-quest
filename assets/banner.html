@@ -6,11 +6,12 @@
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a1030; }
   svg { display: block; width: 100vw; height: 100vh; }
-  text { font-family: 'Segoe UI', 'Trebuchet MS', Arial, sans-serif; }
+  @font-face { font-family: Medeo; src: url('../public/medeo.woff2') format('woff2'); font-weight: 100 900; }
+  text { font-family: Medeo, 'Segoe UI', sans-serif; }
 </style>
 </head>
 <body>
-<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Спаси Новый год — новогодний квест с подарками">
+<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Подари подарок — новогодняя игра d3mvpn">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#080d2a"/>
@@ -330,8 +331,8 @@
     <circle cx="150" cy="650" r="3.4" opacity=".85"/><circle cx="1230" cy="640" r="3.2" opacity=".85"/>
   </g>
 
-  <text x="640" y="112" text-anchor="middle" font-size="86" font-weight="800" fill="#ffffff" filter="url(#glow)">Спаси Новый год</text>
-  <text x="640" y="162" text-anchor="middle" font-size="28" font-weight="600" fill="#ffd98a" letter-spacing="3">НОВОГОДНИЙ КВЕСТ С ПОДАРКАМИ</text>
+  <text x="640" y="112" text-anchor="middle" font-size="86" font-weight="800" fill="#ffffff" filter="url(#glow)">Подари подарок</text>
+  <text x="640" y="162" text-anchor="middle" font-size="28" font-weight="600" fill="#ffd98a" letter-spacing="3">НОВОГОДНЯЯ ИГРА d3mvpn</text>
 </svg>
 </body>
 </html>

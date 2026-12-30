@@ -5,8 +5,9 @@ import type { Verdict } from './eligibility.ts';
 import { transaction } from './db.ts';
 
 function ranking(db: DatabaseSync, hidden: string[]) {
-  return db.prepare(`SELECT id, name, json_extract(state,'$.game.best.catches') catches,
-    json_extract(state,'$.game.best.at') at FROM players WHERE catches >= 0 AND at > 0
+  // Турнир строится только по накопительному total; старые best в рейтинг не входят.
+  return db.prepare(`SELECT id, name, json_extract(state,'$.game.total.catches') catches,
+    json_extract(state,'$.game.total.at') at FROM players WHERE catches >= 0 AND at > 0
     AND id NOT LIKE 'dev:%' AND id NOT IN (SELECT value FROM json_each(?))
     ORDER BY catches DESC, at ASC, id ASC`).all(JSON.stringify(hidden));
 }

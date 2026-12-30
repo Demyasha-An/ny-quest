@@ -3,6 +3,7 @@ import type { Bootstrap, EventResponse } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
 import { chimneyOpen, nearestChimney, smokingAt, targetsFor } from '../core/targets.ts';
 import type { Target } from '../core/types.ts';
+import type { GameResult } from '../core/types.ts';
 import { t } from './strings.ts';
 
 const repeat = (count: number, draw: (i: number) => string) =>
@@ -75,7 +76,7 @@ export const parcel = `<svg viewBox="0 0 64 64" aria-hidden="true">
 
 type Send = (event: GameEvent) => Promise<EventResponse>;
 
-export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best: boolean, catches: number) => void,
+export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (game: GameResult) => void,
   failure: (error: unknown, retry: () => void) => void) {
   const rules = data.content.game;
   const round = data.state.game.round!;
@@ -122,7 +123,7 @@ export function play(body: HTMLElement, data: Bootstrap, send: Send, done: (best
     status.textContent = 'Сохраняем результат…';
     try {
       const { result } = await send({ type: 'roundFinish', date, now: Date.now(), seed });
-      done(result.game!.newBest, result.game!.catches);
+      done(result.game!);
     } catch (error) { failure(error, finish); }
   }
   function draw() {

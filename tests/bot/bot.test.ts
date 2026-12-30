@@ -7,6 +7,19 @@ import { createBot, parseCommand } from '../../bot/index.ts';
 import { config } from '../../server/config.ts';
 import { loadPlayer, openDb, register, transaction } from '../../server/db.ts';
 import { loadContent } from '../../server/content.ts';
+import { strings } from '../../bot/strings.ts';
+
+test('бот сообщает актуальные награды и порог приглашения', () => {
+  const { tapper, referral } = loadContent();
+  for (const text of [strings.start, strings.reminder]) {
+    assert.ok(text.includes(`шкалу шара до ${tapper.goal}`));
+    assert.ok(text.includes(`${tapper.days} дня к подписке`));
+    assert.doesNotMatch(text, /балл|рекорд|лучшая попытка|(?:^|\D)100 нажатий/i);
+  }
+  assert.ok(strings.start.includes(`${referral.minTaps} нажатий`));
+  assert.ok(strings.start.includes(`+${referral.inviter} очков в рейтинг`));
+  assert.ok(strings.start.includes(`+${referral.invited}`));
+});
 
 test('Parse referral commands', () => {
   assert.deepEqual(parseCommand('/start ref_xY-9_zAbC123'), { action: 'start', ref: 'xY-9_zAbC123' });

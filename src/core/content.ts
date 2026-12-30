@@ -23,7 +23,7 @@ export function validateContent(content: Content): string[] {
   if (!text(content?.title, 64)) fail('title', 'нужен текст до 64 знаков');
 
   if (!whole(content?.tapper?.goal, 1, 100_000)) fail('tapper.goal', 'целое от 1 до 100000');
-  if (!whole(content?.tapper?.points, 1, 1000)) fail('tapper.points', 'целое от 1 до 1000');
+  if (!whole(content?.tapper?.days, 1, 365)) fail('tapper.days', 'целое от 1 до 365');
 
   if (!whole(content?.game?.attemptsPerDay, 1, 10)) fail('game.attemptsPerDay', 'целое от 1 до 10');
   if (!whole(content?.game?.duration, 10, 120)) fail('game.duration', 'целое от 10 до 120 секунд');

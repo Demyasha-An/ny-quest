@@ -2,14 +2,17 @@ import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
-import { applyEvent, createInitialState } from '../src/core/index.ts';
+import { applyEvent, createInitialState, visit } from '../src/core/index.ts';
 import type { Content, GameEvent } from '../src/core/types.ts';
 import type { Bootstrap } from '../src/adapter/types.ts';
 import type { Config } from './config.ts';
 import { campaign } from './config.ts';
 import { devPlayer, issueSession, verifySession, verifyTelegram } from './auth.ts';
-import { confirm, loadGame, record, register, save, transaction } from './db.ts';
-import { addCodes, adminAllowed, adminPage, mark, pendingPoints, pointsCsv } from './admin.ts';
+import { confirm, loadGame, recordDays, register, resetForCampaign, save, transaction } from './db.ts';
+import {
+  addCodes, adminAllowed, adminPage, daysCsv, markDays, markPoints, pendingDays, pendingPoints, pointsCsv,
+} from './admin.ts';
+import type { LedgerRow } from './admin.ts';
 import { draw, drawn, leaderboard } from './ranking.ts';
 import { serveStatic } from './static.ts';
 import { participation } from './eligibility.ts';
@@ -61,6 +64,27 @@ export function api(
   const allow = limiter();
   const access = participation(cfg, request, clock);
   const urls = { channelUrl: cfg.channelUrl, cabinetUrl: cfg.cabinetUrl };
+  const drawAt = Date.parse(cfg.drawAt);
+
+  /**
+   * Сброс игровых полей делается один раз и только при настоящем переходе из
+   * предстарта в кампанию. База, впервые увиденная уже в кампании, не трогается.
+   */
+  function advancePhase(active: boolean, closed: boolean, now: number) {
+    const seen = db.prepare("SELECT value FROM kv WHERE key='phase'").get();
+    if (!seen) {
+      db.prepare("INSERT OR REPLACE INTO kv(key,value) VALUES('phase',?)").run(active ? 'campaign' : 'prestart');
+      return;
+    }
+    if (seen.value !== 'prestart' || !active) return;
+    transaction(db, () => {
+      if (db.prepare("SELECT value FROM kv WHERE key='phase'").get()?.value !== 'prestart') return;
+      // После розыгрыша переписывать результаты нельзя: переход не считается настоящим.
+      if (!closed) resetForCampaign(db, content, now);
+      db.prepare("UPDATE kv SET value='campaign' WHERE key='phase'").run();
+    });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -76,6 +100,25 @@ export function api(
     const raw = req.method === 'POST' ? await body(req) : '';
     if (raw === null) return fail(413, 'too_large');
     if (route === 'GET /api/health') return json(200, { ok: true });
+    const now = clock();
+    const { today, day, campaignActive } = campaign(cfg, now);
+    const closed = now >= drawAt;
+    advancePhase(campaignActive, closed, now);
+    /** В выгрузку попадают только те, кто проходит проверку прямо сейчас; OPEN_ACCESS не помогает. */
+    async function fresh(rows: LedgerRow[]) {
+      const allowed: LedgerRow[] = [];
+      for (const row of rows) {
+        const verdict = await access.check(String(row.player), true);
+        if (!verdict.ok && verdict.reason === 'unavailable') return null;
+        if (verdict.ok) allowed.push(row);
+      }
+      return allowed;
+    }
+    function csv(name: string, text: string) {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+      res.end(text);
+    }
     if (path === '/admin' || path.startsWith('/admin/')) {
       const params = new URLSearchParams(search);
       if (!adminAllowed(params, cfg.adminToken)) return fail(403, 'forbidden');
@@ -85,20 +128,19 @@ export function api(
         return;
       }
       if (route === 'GET /admin/points.csv') {
-        // В кабинет переносятся баллы только тех, кто проходит проверку сейчас: открытый режим её не обходит.
-        const allowed = [];
-        for (const row of pendingPoints(db, cfg.superusers)) {
-          const verdict = await access.check(String(row.player), true);
-          if (!verdict.ok && verdict.reason === 'unavailable') return fail(503, 'unavailable');
-          if (verdict.ok) allowed.push(row);
-        }
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', 'attachment; filename="points.csv"');
-        res.end(pointsCsv(allowed));
-        return;
+        const rows = await fresh(pendingPoints(db, cfg.superusers));
+        return rows ? csv('points.csv', pointsCsv(rows)) : fail(503, 'unavailable');
+      }
+      if (route === 'GET /admin/days.csv') {
+        const rows = await fresh(pendingDays(db, cfg.superusers));
+        return rows ? csv('days.csv', daysCsv(rows)) : fail(503, 'unavailable');
       }
       if (route === 'POST /admin/points/mark') {
-        const result = mark(db, raw);
+        const result = markPoints(db, raw);
+        return result ? json(200, result) : fail(400, 'bad_ids');
+      }
+      if (route === 'POST /admin/days/mark') {
+        const result = markDays(db, raw);
         return result ? json(200, result) : fail(400, 'bad_ids');
       }
       if (route === 'POST /admin/codes') {
@@ -106,6 +148,7 @@ export function api(
         return result ? json(200, result) : fail(400, 'bad_codes');
       }
       if (route === 'POST /admin/draw') {
+        if (!closed) return fail(409, 'draw_not_due');
         const result = await draw(db, content, cfg.superusers, id => access.check(id, true));
         return json('error' in result ? result.error === 'unavailable' ? 503 : 409 : 200, result);
       }
@@ -117,26 +160,32 @@ export function api(
       try { data = JSON.parse(raw); } catch { return fail(400, 'bad_json'); }
       if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(400, 'bad_json');
     }
-    const now = clock();
-    const { today, day, campaignActive } = campaign(cfg, now);
     const live = campaignActive || cfg.openAccess;
     async function bootstrap(id: string): Promise<Bootstrap> {
       const subscription = await access.read(id);
-      const { state, player, referralCode } = loadGame(db, id, content)!;
       const superuser = cfg.superusers.includes(id);
-      const codes = db.prepare(`SELECT kind,code FROM gifts WHERE player=?
-        UNION ALL SELECT prize,code FROM prizes WHERE player=?`).all(id, id);
-      const pending = db.prepare('SELECT sum(delta) n FROM points_ledger WHERE player=? AND credited=0').get(id);
-      return {
-        state, player: superuser ? { ...player, superuser } : player, content, subscription,
-        pendingPoints: Number(pending?.n ?? 0),
-        codes: Object.fromEntries(codes.map(g => [String(g.kind), String(g.code)])),
-        config: {
-          ...urls, today, day, campaignActive: live || superuser, openAccess: cfg.openAccess,
-          drawAt: cfg.drawAt, startDate: cfg.start,
-          inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${referralCode}` : '',
-        },
-      };
+      // Серия дней обновляется на актуальном состоянии внутри синхронной транзакции после await.
+      return transaction(db, () => {
+        const loaded = loadGame(db, id, content)!;
+        const state = closed ? loaded.state : visit(loaded.state, today);
+        if (state !== loaded.state) save(db, id, state);
+        const codes = db.prepare(`SELECT kind,code FROM gifts WHERE player=?
+          UNION ALL SELECT prize,code FROM prizes WHERE player=?`).all(id, id);
+        const pending = db.prepare('SELECT sum(delta) n FROM points_ledger WHERE player=? AND credited=0').get(id);
+        const days = db.prepare(`SELECT coalesce(sum(days),0) earned,
+          coalesce(sum(days) FILTER(WHERE credited=0),0) pending FROM days_ledger WHERE player=?`).get(id)!;
+        return {
+          state, player: superuser ? { ...loaded.player, superuser } : loaded.player, content, subscription,
+          pendingPoints: Number(pending?.n ?? 0),
+          pendingDays: Number(days.pending), earnedDays: Number(days.earned),
+          codes: Object.fromEntries(codes.map(g => [String(g.kind), String(g.code)])),
+          config: {
+            ...urls, today, day, campaignActive: !closed && (live || superuser), openAccess: cfg.openAccess,
+            drawAt: cfg.drawAt, startDate: cfg.start,
+            inviteUrl: cfg.botUsername ? `https://t.me/${cfg.botUsername}?start=ref_${loaded.referralCode}` : '',
+          },
+        };
+      });
     }
     if (route === 'POST /api/session') {
       if (data.dev === true && !cfg.dev) return fail(403, 'forbidden');
@@ -163,12 +212,15 @@ export function api(
       return json(200, { list: content.prizes, drawAt: cfg.drawAt, drawn: drawn(db), mine });
     }
     const superuser = cfg.superusers.includes(id);
+    // После розыгрыша игра закрыта для всех, включая тестовые аккаунты.
+    if (closed) return fail(409, 'draw_closed');
     if (route === 'POST /api/reset') {
       if (!superuser) return fail(403, 'forbidden');
       transaction(db, () => {
         save(db, id, createInitialState(content));
         db.prepare('DELETE FROM test_claims WHERE player=?').run(id);
         db.prepare('DELETE FROM points_ledger WHERE player=?').run(id);
+        db.prepare('DELETE FROM days_ledger WHERE player=?').run(id);
         db.prepare('DELETE FROM attempts WHERE player=?').run(id);
       });
       return json(200, await bootstrap(id));
@@ -180,27 +232,35 @@ export function api(
     const limit = type === 'tap' ? 1100 : type === 'throw' ? 200 : 30;
     if (!allow(`${type}:${id}`, limit, now)) return fail(429, 'rate_limited');
     let host: string | undefined;
-    if (type === 'tap') {
+    /** Настоящий игрок: кампания идёт, розыгрыш не наступил, аккаунт не тестовый. */
+    const real = campaignActive && !closed && !superuser && !id.startsWith('dev:');
+    const tester = (who: string) => who.startsWith('dev:') || cfg.superusers.includes(who);
+    if (type === 'tap' && real) {
       const row = db.prepare('SELECT host FROM referrals WHERE guest=? AND confirmed=0').get(id);
       if (row) {
         const { tapper } = loadGame(db, id, content)!.state;
         const candidate = String(row.host);
-        if ((tapper.count + 1 >= content.referral.minTaps || tapper.doneDate)
-          && !superuser && !cfg.superusers.includes(candidate) && (await access.check(candidate)).ok) host = candidate;
+        // Друг засчитывается по реальным нажатиям (ускоренный count не считается)
+        // и только при строгой проверке обеих сторон: OPEN_ACCESS здесь не помогает.
+        if (tapper.realTaps + 1 >= content.referral.minTaps && !tester(candidate)
+          && (await access.check(id, true)).ok && (await access.check(candidate, true)).ok) host = candidate;
       }
     }
     const response = transaction(db, () => {
+      // Проверка участия могла пересечь полночь или момент закрытия турнира.
+      const current = clock();
+      if (current >= drawAt || campaign(cfg, current).today !== today) return { error: 'campaign_over' };
       const applied = applyEvent(content, loadGame(db, id, content)!.state, event);
       if (!applied.ok) return { error: applied.error };
       let { state, result } = applied;
       if (event.type === 'roundStart') db.prepare(`INSERT INTO attempts VALUES(?,1)
         ON CONFLICT(player) DO UPDATE SET total=total+1`).run(id);
-      if (result.tapperDone) record(db, id, result.pointsGained, 'tap', today, now);
+      if (result.tapperDone && real) recordDays(db, id, result.daysGained, today, now);
       if (host) {
         const bonus = confirm(db, content, host, id, state, now);
         if (bonus) {
           state = bonus.state;
-          result.pointsGained += bonus.result.pointsGained;
+          result.ratingGained += bonus.result.ratingGained;
         }
       }
       save(db, id, state);

@@ -1,9 +1,9 @@
 {
-  "version": 8,
+  "version": 9,
   "title": "Игровой центр d3mvpn",
-  "tapper": { "goal": 1000, "points": 10 },
+  "tapper": { "goal": 1000, "days": 3 },
   "game": { "attemptsPerDay": 3, "duration": 30, "gifts": 20, "cooldownMs": 450, "flightMs": 350, "catchRadius": { "x": 0.075, "y": 0.14 } },
-  "referral": { "inviter": 50, "invited": 20, "minTaps": 100, "maxFriends": 10 },
+  "referral": { "inviter": 50, "invited": 20, "minTaps": 200, "maxFriends": 10 },
   "prizes": [
     { "id": "place-1", "places": [1, 1], "count": 1, "title": "Супер подписка на полгода", "description": "Главный приз: Супер подписка на полгода.", "icon": "👑", "benefit": { "type": "subscription", "months": 6 } },
     { "id": "place-2", "places": [2, 2], "count": 1, "title": "Расширенная подписка на 3 месяца", "description": "Расширенная подписка на три месяца.", "icon": "🥈", "benefit": { "type": "subscription", "months": 3 } },

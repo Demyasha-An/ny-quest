@@ -10,20 +10,25 @@ import { openDb, register, save, loadGame } from '../../server/db.ts';
 import { issueSession } from '../../server/auth.ts';
 import { targetsFor } from '../../src/core/targets.ts';
 
+const START = Date.parse('2027-01-01T10:00:00Z');
+
 async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   const cfg = config({
+    CAMPAIGN_START: '2027-01-01',
     BOT_TOKEN: 'bot', SESSION_SECRET: 'secret', PUBLIC_URL: 'https://game.example',
     CABINET_URL: 'https://cab.example', ADMIN_TOKEN: 'admin', SUPERUSER_IDS: '99',
     CHANNEL_ID: 'channel', REZEIS_API_KEY: 'key', REZEIS_ORIGIN: 'https://panel.example', ...env,
   });
-  let now = Date.parse('2027-01-01T10:00:00Z');
+  let now = START;
   const content = loadContent();
   const db = openDb(':memory:');
   const left = new Set<string>();
   const trial = new Set<string>();
   const offline = new Set<string>();
+  const seen: string[] = [];
   const server = api(cfg, db, content, '', () => now, async url => {
     const u = new URL(url);
+    seen.push(url);
     const id = (u.searchParams.get('user_id') ?? u.searchParams.get('telegramId'))!;
     if (offline.has(id)) throw new Error('offline');
     if (u.hostname === 'api.telegram.org') {
@@ -53,14 +58,29 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
     const hash = createHmac('sha256', key).update(`auth_date=${auth_date}\nuser=${user}`).digest('hex');
     return call('/api/session', { initData: new URLSearchParams({ auth_date, user, hash }).toString(), ref }, undefined, status);
   }
+  /** Засевает игрока напрямую в БД: total — турнирный результат, best — старый, в рейтинг не входит. */
   function seed(id: string, catches?: number, at = now) {
     register(db, content, { id, name: `p${id}` }, null, true);
     const { state } = loadGame(db, id, content)!;
-    if (catches !== undefined) state.game.best = { catches, at };
+    if (catches !== undefined) state.game.total = { catches, at };
     save(db, id, state);
   }
   const event = (id: string, event: unknown, status = 200) => call('/api/event', { event }, id, status);
-  return { db, content, login, seed, event, call, left, trial, offline, tick(ms: number) { now += ms; } };
+  const tick = (ms: number) => { now += ms; };
+  /** Полная попытка с одним попаданием в открытый дымоход. */
+  async function playRound(id: string) {
+    const { game } = content;
+    const roundSeed = (await event(id, { type: 'roundStart' })).state.game.round.seed;
+    const landing = (time: number) => targetsFor(roundSeed, time + game.flightMs / 1000, game.duration)[0]!;
+    let time = 0;
+    while (time < game.duration && !(landing(time).open && targetsFor(roundSeed, time, game.duration)[0]!.open)) time += 0.25;
+    const target = landing(time);
+    tick(time * 1000);
+    await event(id, { type: 'throw', seed: roundSeed, time, x: target.x, y: target.y });
+    tick(game.duration * 1000 - time * 1000);
+    return event(id, { type: 'roundFinish', seed: roundSeed });
+  }
+  return { db, content, login, seed, event, call, playRound, seen, left, trial, offline, tick, now: () => now };
 }
 
 test('session + stale bearer fail closed, eligibility expires and failures are retried', async t => {
@@ -139,108 +159,311 @@ test('server counts deliveries to chimney zero, misses, elapsed time, cooldown, 
       assert.equal(res.result.game.giftsLeft, game.gifts - i - 1);
     }
   }
-  assert.equal((await event('1', finish)).state.game.best.catches, 1);
+  const finished = await event('1', finish);
+  assert.equal(finished.state.game.total!.catches, 1);
+  assert.equal(finished.state.game.best.catches, 1);
   await start();
   await start();
   assert.equal((await event('1', { type: 'roundStart' }, 400)).error, 'daily_limit');
 });
 
-test('daily ledger is unique, CSV and marking are idempotent, old real codes survive', async t => {
-  const { content, db, login, call, event, tick } = await setup(t);
+test('tapper pays days once per day: unique ledger, CSV, idempotent mark, no transfer', async t => {
+  const { content, db, login, call, event, tick, seen } = await setup(t);
   content.tapper.goal = 1;
   await login('1');
   db.exec(`INSERT INTO codes VALUES('REAL','old'); INSERT INTO gifts VALUES('1','old','REAL');
     INSERT INTO test_claims VALUES('1','test','FAKE')`);
   for (const type of ['invited', 'referral']) assert.equal((await event('1', { type }, 400)).error, 'unknown_event');
-  await event('1', { type: 'tap', date: '2099-12-01' });
+  const done = await event('1', { type: 'tap', date: '2099-12-01' });
+  assert.equal(done.result.tapperDone, true);
+  assert.equal(done.result.daysGained, content.tapper.days);
+  assert.equal(done.result.pointsGained, 0);
   tick(100);
   assert.equal((await event('1', { type: 'tap' }, 400)).error, 'already_claimed');
   const bootstrap = () => call('/api/bootstrap', undefined, '1');
-  assert.equal((await bootstrap()).pendingPoints, content.tapper.points);
-  assert.deepEqual((await bootstrap()).codes, { old: 'REAL' });
-  const csv = () => call('/admin/points.csv?token=admin');
-  assert.equal(await csv(), `id,telegramId,delta,reason,createdAt\r\n1,1,${content.tapper.points},tap,2027-01-01T10:00:00.000Z\r\n`);
-  const mark = () => call('/admin/points/mark?token=admin', { ids: [1, 1] });
+  const first = await bootstrap();
+  assert.equal(first.pendingPoints, 0);
+  assert.equal(first.pendingDays, content.tapper.days);
+  assert.equal(first.earnedDays, content.tapper.days);
+  assert.deepEqual(first.codes, { old: 'REAL' });
+  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 0);
+  const csv = () => call('/admin/days.csv?token=admin');
+  assert.equal(await csv(),
+    `id,player,days,ref,created\r\n1,1,${content.tapper.days},2027-01-01,2027-01-01T10:00:00.000Z\r\n`);
+  const mark = () => call('/admin/days/mark?token=admin', { ids: [1, 1] });
   assert.equal((await mark()).marked, 1);
   assert.equal((await mark()).marked, 0);
-  assert.equal((await bootstrap()).pendingPoints, 0);
-  assert.equal((await csv()).trim().split('\n').length, 1);
+  assert.equal((await bootstrap()).pendingDays, 0);
+  assert.equal((await bootstrap()).earnedDays, content.tapper.days);
+  assert.equal(await csv(), 'id,player,days,ref,created\r\n');
   tick(86400000);
   await event('1', { type: 'tap' });
-  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 2);
+  assert.equal(db.prepare('SELECT count(*) n FROM days_ledger').get()!.n, 2);
+  assert.equal((await bootstrap()).pendingDays, content.tapper.days);
+  // Дни никуда не переводятся: наружу уходят только проверки канала и подписки.
+  for (const url of seen) assert.match(url, /^https:\/\/(api\.telegram\.org\/botbot\/getChatMember\?|panel\.example\/api\/internal\/user\/subscription\?)/);
 });
 
-test('points reach the cabinet only for players who pass the check now, even in open access', async t => {
+test('days are not accrued before the campaign, for superusers or dev accounts', async t => {
+  const { content, db, login, event, call } = await setup(t, { CAMPAIGN_START: '2027-01-02', OPEN_ACCESS: '1' });
+  content.tapper.goal = 1;
+  await login('1');
+  const early = await event('1', { type: 'tap' });
+  assert.equal(early.result.tapperDone, true);
+  assert.equal(db.prepare('SELECT count(*) n FROM days_ledger').get()!.n, 0);
+  assert.equal((await call('/api/bootstrap', undefined, '1')).pendingDays, 0);
+});
+
+test('superuser and dev accounts never receive days', async t => {
+  const { content, db, login, event, call } = await setup(t, { DEV_MODE: '1', CHANNEL_ID: '', REZEIS_API_KEY: '' });
+  content.tapper.goal = 1;
+  await login('99');
+  await event('99', { type: 'tap' });
+  const dev = await call('/api/session', { dev: true, devId: 'tester' });
+  await call('/api/event', { event: { type: 'tap' } }, 'dev:tester');
+  assert.equal(db.prepare('SELECT count(*) n FROM days_ledger').get()!.n, 0);
+  assert.equal((await call('/api/bootstrap', undefined, '99')).earnedDays, 0);
+  assert.equal(dev.bootstrap.earnedDays, 0);
+});
+
+test('days and points reach the cabinet only for players who pass the check now, even in open access', async t => {
   const { content, db, login, call, event, left, offline } = await setup(t, { OPEN_ACCESS: '1' });
   content.tapper.goal = 1;
   await login('1');
   await login('2');
   await event('1', { type: 'tap' });
   await event('2', { type: 'tap' });
-  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 2);
+  for (const id of ['1', '2'])
+    db.prepare('INSERT INTO points_ledger(player,delta,reason,ref,created) VALUES(?,?,?,?,?)').run(id, 50, 'referral', '9', START);
+  const days = () => call('/admin/days.csv?token=admin');
+  const points = () => call('/admin/points.csv?token=admin');
+  assert.equal((await days()).trim().split('\r\n').length, 3);
+  assert.equal((await points()).trim().split('\r\n').length, 3);
   left.add('2');
-  assert.equal(await call('/admin/points.csv?token=admin'),
-    `id,telegramId,delta,reason,createdAt\r\n1,1,${content.tapper.points},tap,2027-01-01T10:00:00.000Z\r\n`);
+  assert.equal(await days(),
+    `id,player,days,ref,created\r\n1,1,${content.tapper.days},2027-01-01,2027-01-01T10:00:00.000Z\r\n`);
+  assert.equal(await points(), 'id,telegramId,delta,reason,createdAt\r\n1,1,50,referral,2027-01-01T10:00:00.000Z\r\n');
   offline.add('1');
+  await call('/admin/days.csv?token=admin', undefined, undefined, 503);
   await call('/admin/points.csv?token=admin', undefined, undefined, 503);
 });
 
-test('pre-start referral waits for taps and paid inviter; unique confirmation, no self, capped friends', async t => {
-  const { content, db, login, event, tick, trial } = await setup(t, { CAMPAIGN_START: '2027-01-02' });
-  content.referral.minTaps = 2;
-  content.referral.maxFriends = 1;
+test('a friend counts after real taps, not after the boosted counter; both sides get rating, nobody gets points', async t => {
+  const { content, db, login, event, tick, call } = await setup(t);
+  const need = content.referral.minTaps;
+  assert.equal(need, 200);
   await login('1');
   const ref = `ref_${loadGame(db, '1', content)!.referralCode}`;
-  await login('1', ref);
-  await login('4');
-  db.prepare('INSERT INTO chats(id,chat,pending,enabled) VALUES(?,?,?,1)').run('4', '4', ref);
-  await login('4', ref);
-  assert.equal(db.prepare("SELECT * FROM referrals WHERE guest='4'").get(), undefined);
   await login('2', ref);
+  const tap = () => { tick(100); return event('2', { type: 'tap' }); };
+  const confirmed = () => Number(db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n);
+  await tap();
   tick(86400000);
-  await login('2');
-  const tap = (id: string) => { tick(100); return event(id, { type: 'tap' }); };
-  assert.equal((await tap('2')).state.points, 0);
-  trial.add('2');
-  tick(60000);
-  assert.equal((await event('2', { type: 'tap' }, 403)).reason, 'subscription');
-  assert.equal(loadGame(db, '2', content)!.state.tapper.count, 1);
-  trial.clear();
-  tick(60000);
-  trial.add('1');
-  assert.equal((await tap('2')).state.points, 0);
-  trial.clear();
-  tick(60000);
-  assert.equal((await tap('2')).state.points, content.referral.invited);
+  await tap();
+  tick(86400000);
+  // На третий день серия ускоряет тапалку: счётчик обгоняет реальные нажатия.
+  for (let i = 2; i < need - 1; i++) await tap();
+  const boosted = loadGame(db, '2', content)!.state;
+  assert.equal(boosted.tapper.realTaps, need - 1);
+  assert.ok(boosted.tapper.count >= need);
+  assert.equal(confirmed(), 0);
+  assert.equal(boosted.game.total, null);
+  const done = await tap();
+  assert.equal(done.state.tapper.realTaps, need);
+  const board = await call('/api/leaderboard', undefined, '2');
+  assert.deepEqual(board.top.map((entry: { catches:number }) => entry.catches), [50,20]);
+  assert.equal(board.me.place, 2);
+  assert.equal(done.result.ratingGained, content.referral.invited);
+  assert.equal(done.result.pointsGained, 0);
+  assert.equal(done.state.game.total!.catches, content.referral.invited);
+  assert.equal(loadGame(db, '1', content)!.state.game.total!.catches, content.referral.inviter);
+  assert.equal(done.state.points, 0);
+  assert.equal(loadGame(db, '1', content)!.state.points, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 0);
+  assert.equal(confirmed(), 1);
+  // Дедупликация: повторный вход и новые нажатия друга ничего не добавляют.
   await login('2', ref);
-  await tap('2');
-  await login('3', ref);
-  await tap('3');
-  assert.equal((await tap('3')).state.points, 0);
-  assert.equal(loadGame(db, '1', content)!.state.points, content.referral.inviter);
-  assert.equal(db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n, 1);
-  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 2);
-  assert.equal(db.prepare('SELECT * FROM referrals WHERE guest=host').get(), undefined);
+  await tap();
+  await tap();
+  assert.equal(confirmed(), 1);
+  assert.equal(loadGame(db, '1', content)!.state.game.total!.catches, content.referral.inviter);
+  assert.equal(loadGame(db, '2', content)!.state.game.total!.catches, content.referral.invited);
 });
 
-test('ranking and atomic draw: ties, zero score, top 20, fresh checks despite OPEN_ACCESS, shortages and replay', async t => {
-  const { seed, content, db, login, call, trial, left, offline, event } = await setup(t, { OPEN_ACCESS: '1' });
+test('referral confirmation is strict: open access does not bypass a fresh check of both sides', async t => {
+  const { content, db, login, event, tick, left, trial } = await setup(t, { OPEN_ACCESS: '1' });
+  content.referral.minTaps = 2;
+  await login('1');
+  const ref = `ref_${loadGame(db, '1', content)!.referralCode}`;
+  await login('2', ref);
+  const tap = () => { tick(100); return event('2', { type: 'tap' }); };
+  const confirmed = () => Number(db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n);
+  await tap();
+  left.add('1');
+  await tap();
+  assert.equal(confirmed(), 0);
+  left.clear();
+  trial.add('2');
+  await tap();
+  assert.equal(confirmed(), 0);
+  trial.clear();
+  const done = await tap();
+  assert.equal(confirmed(), 1);
+  assert.equal(done.result.ratingGained, content.referral.invited);
+  assert.equal(loadGame(db, '1', content)!.state.game.total!.catches, content.referral.inviter);
+});
+
+test('friends are capped, testers and pre-start or post-draw taps never confirm a referral', async t => {
+  const { content, db, login, event, tick } = await setup(t, { OPEN_ACCESS: '1' });
+  content.referral.minTaps = 2;
+  content.referral.maxFriends = 1;
+  const confirmed = () => Number(db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n);
+  await login('1');
+  const ref = `ref_${loadGame(db, '1', content)!.referralCode}`;
+  const tap = (id: string) => { tick(100); return event(id, { type: 'tap' }); };
+  await login('2', ref);
+  await tap('2');
+  await tap('2');
+  assert.equal(confirmed(), 1);
+  await login('3', ref);
+  await tap('3');
+  await tap('3');
+  assert.equal(confirmed(), 1);
+  await login('5');
+  await login('99', `ref_${loadGame(db, '5', content)!.referralCode}`);
+  await tap('99');
+  await tap('99');
+  assert.equal(confirmed(), 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 0);
+});
+
+test('pre-start and post-draw taps never confirm a friend', async t => {
+  const { content, db, login, event, tick } = await setup(t, { CAMPAIGN_START: '2027-01-02', OPEN_ACCESS: '1' });
+  content.referral.minTaps = 2;
+  const confirmed = () => Number(db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n);
+  await login('1');
+  const ref = `ref_${loadGame(db, '1', content)!.referralCode}`;
+  await login('2', ref);
+  for (let i = 0; i < 3; i++) { tick(100); await event('2', { type: 'tap' }); }
+  assert.equal(confirmed(), 0);
+  assert.equal(loadGame(db, '2', content)!.state.game.total, null);
+  const after = await setup(t, { DRAW_AT: '2027-01-02T10:00:00Z', OPEN_ACCESS: '1' });
+  after.content.referral.minTaps = 2;
+  await after.login('1');
+  await after.login('2', `ref_${loadGame(after.db, '1', after.content)!.referralCode}`);
+  after.tick(25 * 3600000);
+  await after.event('2', { type: 'tap' }, 409);
+  assert.equal(Number(after.db.prepare('SELECT count(*) n FROM referrals WHERE confirmed=1').get()!.n), 0);
+});
+
+test('bootstrap advances the day streak on the current state and keeps it', async t => {
+  const { login, event, call, tick } = await setup(t);
+  await login('1');
+  await event('1', { type: 'tap' });
+  assert.deepEqual((await call('/api/bootstrap', undefined, '1')).state.streak, { date: '2027-01-01', days: 1 });
+  tick(86400000);
+  assert.deepEqual((await call('/api/bootstrap', undefined, '1')).state.streak, { date: '2027-01-02', days: 2 });
+  assert.deepEqual((await call('/api/bootstrap', undefined, '1')).state.streak, { date: '2027-01-02', days: 2 });
+  tick(3 * 86400000);
+  assert.deepEqual((await call('/api/bootstrap', undefined, '1')).state.streak, { date: '2027-01-05', days: 1 });
+});
+
+test('pre-start play is reset once at the real campaign start, old data stays in a snapshot', async t => {
+  const { content, db, login, event, call, playRound, tick } = await setup(t, { CAMPAIGN_START: '2027-01-02', OPEN_ACCESS: '1' });
+  await login('1');
+  const ref = `ref_${loadGame(db, '1', content)!.referralCode}`;
+  await login('2', ref);
+  await playRound('1');
+  await event('1', { type: 'tap' });
+  db.prepare('INSERT INTO points_ledger(player,delta,reason,ref,created) VALUES(?,?,?,?,?)').run('1', 70, 'referral', '2', START);
+  const before = loadGame(db, '1', content)!.state;
+  assert.equal(before.game.total!.catches, 1);
+  assert.equal(before.streak.days, 1);
+  assert.equal(before.tapper.realTaps, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM resets').get()!.n, 0);
+  tick(86400000);
+  const after = (await call('/api/bootstrap', undefined, '1')).state;
+  assert.deepEqual(after.game, { date: null, attempts: 0, best: null, total: null, bonusDate: null, round: null });
+  assert.deepEqual(after.streak, { date: '2027-01-02', days: 1 });
+  assert.deepEqual(after.tapper, { date: null, count: 0, realTaps: 0, todayTaps: 0, lastTap: 0, doneDate: null });
+  assert.equal(after.points, before.points);
+  assert.equal(db.prepare('SELECT count(*) n FROM points_ledger').get()!.n, 1);
+  assert.equal(db.prepare('SELECT * FROM referrals WHERE guest=2').get()!.host, '1');
+  const snapshots = db.prepare('SELECT player,snapshot,created FROM resets ORDER BY player').all();
+  assert.deepEqual(snapshots.map(r => r.player), ['1', '2']);
+  assert.equal(JSON.parse(String(snapshots[0]!.snapshot)).game.total.catches, 1);
+  const stamp = snapshots[0]!.created;
+  // Второй раз ничего не сносится, а новая игра считается с чистого листа.
+  await call('/api/bootstrap', undefined, '1');
+  assert.equal(db.prepare('SELECT count(*) n FROM resets').get()!.n, 2);
+  assert.equal(db.prepare("SELECT created FROM resets WHERE player='1'").get()!.created, stamp);
+  await event('1', { type: 'tap' });
+  const fresh = loadGame(db, '1', content)!.state;
+  assert.equal(fresh.tapper.realTaps, 1);
+  assert.equal(fresh.streak.days, 1);
+  assert.equal(fresh.game.total, null);
+});
+
+test('a database first seen during the campaign keeps its valid states', async t => {
+  const { seed, db, call, login } = await setup(t);
+  seed('1', 4);
+  await login('1');
+  const boot = await call('/api/bootstrap', undefined, '1');
+  assert.equal(boot.state.game.total!.catches, 4);
+  assert.equal(db.prepare('SELECT count(*) n FROM resets').get()!.n, 0);
+  assert.equal(db.prepare("SELECT value FROM kv WHERE key='phase'").get()!.value, 'campaign');
+});
+
+test('nothing can change the game after drawAt, reads and the draw stay available', async t => {
+  const { content, db, login, event, call, playRound, tick } = await setup(t, { DRAW_AT: '2027-01-02T10:00:00Z' });
+  content.tapper.goal = 1;
+  await login('1');
+  await playRound('1');
+  await event('1', { type: 'tap' });
+  const before = (await call('/api/bootstrap', undefined, '1')).state;
+  assert.equal(db.prepare('SELECT count(*) n FROM days_ledger').get()!.n, 1);
+  tick(25 * 3600000);
+  for (const payload of [{ type: 'tap' }, { type: 'roundStart' }, { type: 'roundFinish', seed: 1 }])
+    assert.equal((await event('1', payload, 409)).error, 'draw_closed');
+  assert.equal((await call('/api/reset', {}, '1', 409)).error, 'draw_closed');
+  const after = await call('/api/bootstrap', undefined, '1');
+  assert.equal(after.config.campaignActive, false);
+  assert.deepEqual(after.state, before);
+  assert.equal((await call('/api/leaderboard', undefined, '1')).total, 1);
+  assert.equal((await call('/admin/days.csv?token=admin')).trim().split('\r\n').length, 2);
+  assert.equal((await call('/admin/draw?token=admin', '', undefined, 409)).error, 'missing_codes');
+});
+
+test('ranking and atomic draw use total only: ties, zero score, top 20, fresh checks, shortages and replay', async t => {
+  const { seed, content, db, login, call, trial, left, offline, event, tick } = await setup(t, { OPEN_ACCESS: '1', DRAW_AT:'2027-01-02T10:00:00Z' });
   for (let i = 1; i <= 21; i++) seed(String(i), 5, 100 - i);
   seed('22', 0);
   seed('23');
   seed('99', 15);
   seed('dev:one', 19);
+  // Старый best не участвует: у игрока 23 результата в total нет, у 24 total меньше best.
+  register(db, content, { id: '24', name: 'p24' }, null, true);
+  const stale = loadGame(db, '24', content)!.state;
+  stale.game.best = { catches: 999, at: 1 };
+  stale.game.total = { catches: 1, at: 1 };
+  save(db, '24', stale);
+  const noTotal = loadGame(db, '23', content)!.state;
+  noTotal.game.best = { catches: 50, at: 1 };
+  save(db, '23', noTotal);
   trial.add('21');
   left.add('20');
   await login('20');
   await event('20', { type: 'tap' });
   const board = await call('/api/leaderboard', undefined, '22');
-  assert.equal(board.total, 22);
+  assert.equal(board.total, 23);
   assert.equal(board.top.length, 20);
   assert.equal(board.top[0].name, 'p21');
-  assert.deepEqual(board.me, { place: 22, catches: 0, name: 'p22' });
+  assert.equal(board.top.at(-1).name, 'p2');
+  assert.deepEqual(board.me, { place: 23, catches: 0, name: 'p22' });
   const draw = (status = 200) => call('/admin/draw?token=admin', '', undefined, status);
   await call('/admin/draw', '', undefined, 403);
+  assert.equal((await draw(409)).error, 'draw_not_due');
+  tick(86400000);
   offline.add('19');
   assert.equal((await draw(503)).error, 'unavailable');
   offline.clear();
@@ -253,9 +476,10 @@ test('ranking and atomic draw: ties, zero score, top 20, fresh checks despite OP
   const result = await draw();
   assert.equal(result.winners.length, 20);
   assert.equal(result.winners[0].player, '19');
-  assert.equal(result.winners.at(-1).player, '22');
+  assert.equal(result.winners.at(-1).player, '24');
   assert.equal((await call('/api/prizes', undefined, '19')).mine.code, 'place-1-0');
   assert.equal((await call('/api/prizes', undefined, '20')).mine, null);
+  assert.equal((await call('/api/prizes', undefined, '23')).mine, null);
   offline.add('19');
   assert.deepEqual(await draw(), result);
   assert.match(await call('/admin?token=admin'), /places-11-20/);

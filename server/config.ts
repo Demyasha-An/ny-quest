@@ -12,7 +12,7 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     if (!Number.isInteger(n) || n < min || n > max) throw new Error(`Invalid ${key}`);
     return n;
   }
-  const start = env.CAMPAIGN_START || '2027-01-01';
+  const start = env.CAMPAIGN_START || '2027-01-02';
   if (!/^\d{4}-\d\d-\d\d$/.test(start) || new Date(start).toISOString().slice(0, 10) !== start)
     throw new Error('Invalid CAMPAIGN_START');
   const port = integer('PORT', 8080, 0, 65535);
@@ -22,6 +22,9 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     if (url.protocol !== 'https:' || ![url.origin, `${url.origin}/`].includes(origin))
       throw new Error('Invalid REZEIS_ORIGIN');
   }
+  const drawAt = env.DRAW_AT || '2027-01-12T20:00:00+03:00';
+  // Нечитаемое время розыгрыша остановило бы запуск: игра после него запрещена.
+  if (!Number.isFinite(Date.parse(drawAt))) throw new Error('Invalid DRAW_AT');
   const channel = env.CHANNEL_ID?.trim().replace(/^@/, '') || '';
   const username = channel && !/^-?\d+$/.test(channel) ? channel : '';
   return {
@@ -43,8 +46,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     adminToken: required('ADMIN_TOKEN'),
     dbPath: env.DB_PATH || './data/ny-quest.db',
     contentDir: env.CONTENT_DIR || './content',
-    days: integer('CAMPAIGN_DAYS', 8, 1, 366),
-    drawAt: env.DRAW_AT || '2027-01-08T20:00:00+03:00',
+    days: integer('CAMPAIGN_DAYS', 11, 1, 366),
+    drawAt,
     reminderHour: integer('REMINDER_HOUR_MSK', 12, 0, 23),
     /** Telegram ID тестовых аккаунтов через запятую. */
     superusers: (env.SUPERUSER_IDS || '').split(',').map(s => s.trim()).filter(Boolean),
