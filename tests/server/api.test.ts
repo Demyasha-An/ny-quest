@@ -12,7 +12,7 @@ import { targetsFor } from '../../src/core/targets.ts';
 
 const START = Date.parse('2027-01-01T10:00:00Z');
 
-async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
+async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}, existing?: ReturnType<typeof openDb>) {
   const cfg = config({
     CAMPAIGN_START: '2027-01-01',
     BOT_TOKEN: 'bot', SESSION_SECRET: 'secret', PUBLIC_URL: 'https://game.example',
@@ -21,7 +21,7 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   });
   let now = START;
   const content = loadContent();
-  const db = openDb(':memory:');
+  const db = existing ?? openDb(':memory:');
   const left = new Set<string>();
   const trial = new Set<string>();
   const offline = new Set<string>();
@@ -39,7 +39,7 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => { server.close(); db.close(); });
+  t.after(() => { server.close(); if (!existing) db.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   async function call(path: string, data?: unknown, id?: string, status = 200) {
     const res = await fetch(base + path, {
@@ -82,6 +82,69 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   }
   return { db, content, login, seed, event, call, playRound, seen, left, trial, offline, tick, now: () => now };
 }
+
+test('репетиция 2–12 января: тренировка → турнир → 20 призов без внешней сети', async t => {
+  const env = { CAMPAIGN_START: '2027-01-02', CAMPAIGN_DAYS: '11', OPEN_ACCESS: '0',
+    DRAW_AT: '2027-01-12T20:00:00+03:00' };
+  const training = await setup(t, { ...env, TRAINING_ONLY: '1' });
+  await training.login('1');
+  await training.event('1', { type: 'tap' });
+  await training.playRound('1');
+  assert.deepEqual(training.seen, []);
+  const live = await setup(t, env, training.db);
+  const { db, content, call, tick, now, login, event, playRound } = live;
+  const start = Date.parse('2027-01-02T00:00:00+03:00');
+  tick(start - now());
+  const first = (await login('1')).bootstrap;
+  assert.equal(first.config.day, 1);
+  assert.equal(first.state.tapper.count, 0);
+  assert.equal((await call('/api/leaderboard', undefined, '1')).total, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM resets').get()!.n, 1);
+  await login('2', loadGame(db, '1', content)!.referralCode);
+  for (let day = 1; day <= 11; day++) {
+    tick(start + (day - 1) * 86400000 - now());
+    const player = (await login('2')).bootstrap;
+    assert.equal(player.config.day, day);
+    assert.equal(player.state.streak.days, day);
+    const taps = day === 1 ? 1000 : day === 2 ? 910 : 834;
+    for (let i = 1; i <= taps; i++) {
+      tick(100);
+      const { result } = await event('2', { type: 'tap' });
+      assert.equal(result.daysGained, i === taps ? 3 : 0);
+      assert.equal(result.ratingGained, day === 1 && i === 200 ? 20 : 0);
+    }
+    for (let round = 0; round < 3; round++) {
+      const { result } = await playRound('2');
+      assert.equal(result.ratingGained, 1 + (round ? 0 : Math.min(day - 1, 2)));
+    }
+    await event('2', { type: 'roundStart' }, 400);
+  }
+  assert.equal((await call('/api/bootstrap', undefined, '2')).pendingDays, 33);
+  assert.equal((await call('/admin/days.csv?token=admin')).trim().split('\r\n').length, 12);
+  for (let i = 3; i <= 21; i++) {
+    await login(String(i));
+    await playRound(String(i));
+  }
+  const board = await call('/api/leaderboard', undefined, '2');
+  assert.equal(board.total, 21);
+  assert.deepEqual(board.top.slice(0, 2).map((p: { catches: number }) => p.catches), [72, 50]);
+  for (const { id, count } of content.prizes) {
+    const codes = Array.from({ length: count }, (_, i) => `TEST-${id}-${i}`).join('\n');
+    assert.equal((await call(`/admin/codes?token=admin&kind=${id}`, codes)).added, count);
+  }
+  tick(Date.parse(env.DRAW_AT) - now() - 1);
+  const draw = (status = 200) => call('/admin/draw?token=admin', '', undefined, status);
+  assert.equal((await draw(409)).error, 'draw_not_due');
+  tick(1);
+  await event('1', { type: 'tap' }, 409);
+  live.left.add('1');
+  const prizes = await draw();
+  assert.equal(prizes.winners.length, 20);
+  assert.equal(prizes.winners[0].player, '2');
+  assert.equal((await call('/api/prizes', undefined, '21')).mine.place, 20);
+  assert.deepEqual(await draw(), prizes);
+  assert.equal(db.prepare('SELECT count(DISTINCT code) n FROM prizes').get()!.n, 20);
+});
 
 test('training only: реальные результаты без запросов панели, рефералов и наград даже после старта', async t => {
   const { db, content, login, event, call, playRound, seen } = await setup(t, {
