@@ -1,4 +1,8 @@
-import type { Leaderboard } from '../adapter/types.ts';
+import type { GameConfig, Leaderboard } from '../adapter/types.ts';
+
+export function trainingRating(config: Pick<GameConfig, 'openAccess' | 'today' | 'startDate'>) {
+  return config.openAccess && config.today < config.startDate;
+}
 
 /** Демонстрационные данные не смешиваются с результатами сервера. */
 export function demoRating(): Leaderboard {

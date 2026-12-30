@@ -2,7 +2,7 @@ import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
 import { glyph, winter } from './center-art.ts';
 import { mountClicker } from './clicker.ts';
-import { demoRating } from './demo-rating.ts';
+import { demoRating, trainingRating } from './demo-rating.ts';
 import { giftBox } from './gift-box.ts';
 import { parcel, play } from './gift-game.ts';
 import { logo } from './logo.ts';
@@ -194,21 +194,23 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     } catch (e) { busy = false; failure(e, load); }
   }
 
-  async function rating(body: HTMLElement, preview = __DEV__ && adapter.kind === 'dev') {
+  async function rating(body: HTMLElement, showDemo = true) {
     await queue;
-    const { top, me } = __DEV__ && preview ? demoRating() : await adapter.leaderboard();
+    const canPreview = (__DEV__ && adapter.kind === 'dev') || trainingRating(data.config);
+    const preview = canPreview && showDemo;
+    const { top, me } = preview ? demoRating() : await adapter.leaderboard();
     if (!body.isConnected) return;
     if (!preview) displayScore(me?.catches ?? ratingPoints(data.state));
     body.innerHTML = `<h1>Рейтинг</h1><section class="card">
-      <div class="row"><h2>${__DEV__ && preview ? 'Место в демо' : 'Моё место'}</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
+      <div class="row"><h2>${preview ? 'Место в демо' : 'Моё место'}</h2><b>${me ? `№ ${me.place}` : '—'}</b></div>
       <p>${me ? `Очков: ${me.catches}` : data.player.superuser || data.player.id.startsWith('dev:')
         ? 'Тестовый аккаунт не участвует в рейтинге.' : 'Заверши попытку, чтобы попасть в рейтинг.'}</p>
       <p class="rule">Складываем очки всех завершённых попыток, бонусы серии и очки за друзей. При равенстве выше тот, кто набрал сумму раньше.</p></section>
-      <section class="card"><h2>${__DEV__ && preview ? 'Топ-20 · Демо' : 'Топ-20'}</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
+      <section class="card"><h2>${preview ? 'Топ-20 · Демо' : 'Топ-20'}</h2>${top.length ? `<table><thead><tr><th>Место</th><th>Игрок</th><th>Очки</th></tr></thead>
       <tbody>${top.slice(0,20).map(p => `<tr class="${me?.place === p.place ? 'mine' : ''}"><td>${p.place}</td>
       <td>${escape(p.name)}</td><td>${p.catches}</td></tr>`).join('')}</tbody></table>` : '<p>Здесь появятся первые результаты.</p>'}</section>`;
     const panel = body.querySelector('section')!;
-    if (__DEV__ && adapter.kind === 'dev') {
+    if (canPreview) {
       if (preview) panel.insertAdjacentHTML('beforeend', '<p class="rule">Пример с вымышленными игроками. Очки в шапке — твои настоящие.</p>');
       panel.append(button(preview ? 'Показать реальный рейтинг' : 'Посмотреть демо', () => {
         void rating(body, !preview).catch(error => failure(error, load));
