@@ -23,7 +23,7 @@ export function mountClicker(body: HTMLElement, data: Bootstrap, tap: () => Prom
     card.querySelector('progress')!.value = total;
     card.querySelector('.note')!.textContent = done
       ? 'Сегодня баллы уже начислены. Возвращайся завтра — начнётся новый набор.'
-      : `${goal} нажатий дают ${points(amount)} Rezeis, не больше одного раза в день. Незавершённый прогресс сохранится до завтра. Баллы появятся в кабинете в течение суток.`;
+      : `${goal} нажатий дают ${points(amount)} d3mvpn, не больше одного раза в день. Незавершённый прогресс сохранится до завтра. Баллы появятся в кабинете в течение суток.`;
   }
   update();
   let last = -Infinity;

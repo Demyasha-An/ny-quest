@@ -51,6 +51,18 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
   let day = mskDate();
   let busy = false;
   let queue = Promise.resolve();
+  let clock: number | undefined;
+
+  /** Сколько осталось до розыгрыша: дни и часы по московскому времени сервера. */
+  function untilDraw() {
+    const left = Date.parse(data.config.drawAt) - Date.now();
+    if (!(left > 0)) return 'завершён';
+    const seconds = Math.floor(left / 1000);
+    const days = Math.floor(seconds / 86400);
+    const time = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(n => String(n).padStart(2, '0')).join(':');
+    return days ? `${days} дн. ${time}` : time;
+  }
 
   function failure(error: unknown, retry: () => void) {
     const e = error as Failure;
@@ -94,10 +106,19 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
 
   function shell(tab: Tab) {
     current = tab;
+    window.clearInterval(clock);
     root.innerHTML = `<div class="layout"><header><div class="brand">${logo}d3mvpn</div>
-      <button class="balance" aria-label="Баллы Rezeis, открыть профиль">${glyph('points')}<b>${points(data.state.points)}</b></button>
-      </header><main></main><nav aria-label="Разделы"></nav></div>`;
+      <button class="balance" aria-label="Баллы d3mvpn, открыть профиль">${glyph('points')}<b>${points(data.state.points)}</b></button>
+      </header><div class="countdown" role="timer" aria-live="off"><span>До розыгрыша призов</span><b></b></div>
+      <main></main><nav aria-label="Разделы"></nav></div>`;
     root.querySelector('button')!.onclick = () => show('profile');
+    const left = root.querySelector<HTMLElement>('.countdown b')!;
+    const tick = () => { left.textContent = untilDraw(); };
+    tick();
+    clock = window.setInterval(() => {
+      if (!left.isConnected) return window.clearInterval(clock);
+      tick();
+    }, 1000);
     const nav = root.querySelector('nav')!;
     for (const key of Object.keys(t.tabs) as Tab[]) {
       const item = button(t.tabs[key], () => show(key), 'tab');
@@ -142,6 +163,7 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     if (busy) return;
     if (day !== mskDate()) return load();
     busy = true;
+    window.clearInterval(clock);
     root.innerHTML = '<div class="ny-gate">Готовим подарки…</div>';
     try {
       await send({type:'roundStart', now: Date.now(), date: data.config.today, seed: 1});
@@ -175,10 +197,18 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
 
   async function prizes(body: HTMLElement) {
     const { drawn, mine, drawAt } = await adapter.prizes();
+    const list = data.content.prizes;
+    // Первые три места — на пьедестале, остальные — таблицей.
+    const podium = [2, 1, 3].map(place => list.find(p => p.places[0] === place && p.places[1] === place))
+      .filter(p => p !== undefined)
+      .map(p => `<div class="step place-${p.places[0]}${mine?.place === p.places[0] ? ' mine' : ''}">
+        <span class="medal" aria-hidden="true">${p.icon}</span><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>`).join('');
+    const rest = list.filter(p => p.places[0] > 3 || p.places[1] !== p.places[0]);
     body.innerHTML = `<h1>Призы</h1><section class="card">
       <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2><p>${date(drawAt)}</p></section>
-      <section class="card"><table><thead><tr><th>Место</th><th>Приз</th></tr></thead>
-      <tbody>${data.content.prizes.map(({ places: [a,b], title }) => `<tr class="${mine && mine.place >= a && mine.place <= b ? 'mine' : ''}">
+      ${podium ? `<section class="card"><h2>Главные призы</h2><div class="podium">${podium}</div></section>` : ''}
+      <section class="card"><h2>Остальные места</h2><table><thead><tr><th>Место</th><th>Приз</th></tr></thead>
+      <tbody>${rest.map(({ places: [a,b], title }) => `<tr class="${mine && mine.place >= a && mine.place <= b ? 'mine' : ''}">
         <td>${a === b ? a : `${a}–${b}`}</td><td>${escape(title)}</td></tr>`).join('')}</tbody></table></section>`;
     if (!drawn) return;
     const panel = body.querySelector('section')!;
@@ -196,7 +226,7 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
     const { player, config, state, codes, pendingPoints, content } = data;
     const { inviter, invited, minTaps, maxFriends } = content.referral;
     body.innerHTML = `<h1>Профиль</h1><section class="card"><h2>${escape(player.name)}</h2>
-      <div class="row">Всего баллов Rezeis<b>${state.points}</b></div>
+      <div class="row">Всего баллов d3mvpn<b>${state.points}</b></div>
       <div class="row">Ожидают переноса в кабинет<b>${pendingPoints ?? 0}</b></div></section>`;
     mountSubscription(body, config.cabinetUrl, adapter);
     const friends = document.createElement('section');
