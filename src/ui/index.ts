@@ -2,6 +2,7 @@ import type { Bootstrap, GameAdapter } from '../adapter/types.ts';
 import type { GameEvent } from '../core/types.ts';
 import { glyph, winter } from './center-art.ts';
 import { mountClicker } from './clicker.ts';
+import { giftBox } from './gift-box.ts';
 import { parcel, play } from './gift-game.ts';
 import { logo } from './logo.ts';
 import { beforeStart, mskDate } from './refresh.ts';
@@ -198,16 +199,16 @@ export async function mount(root: HTMLElement, adapter: GameAdapter) {
   async function prizes(body: HTMLElement) {
     const { drawn, mine, drawAt } = await adapter.prizes();
     const list = data.content.prizes;
-    // Первые три места — на пьедестале, остальные — таблицей.
+    // Первые три места — на пьедестале из подарочных коробок, остальные — таблицей.
     const podium = [2, 1, 3].map(place => list.find(p => p.places[0] === place && p.places[1] === place))
       .filter(p => p !== undefined)
       .map(p => `<div class="step place-${p.places[0]}${mine?.place === p.places[0] ? ' mine' : ''}">
-        <div class="prize"><span class="medal" aria-hidden="true">${p.icon}</span><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>
-        <div class="stand" aria-hidden="true">${p.places[0]}</div></div>`).join('');
+        <div class="prize"><b>${p.places[0]} место</b><p>${escape(p.title)}</p></div>
+        <div class="gift" aria-hidden="true">${giftBox(p.places[0])}</div></div>`).join('');
     const rest = list.filter(p => p.places[0] > 3 || p.places[1] !== p.places[0]);
     body.innerHTML = `<h1>Призы</h1><section class="card">
       <h2>${drawn ? 'Итоги розыгрыша' : 'Розыгрыш призов'}</h2><p>${date(drawAt)}</p></section>
-      ${podium ? `<section class="card"><h2>Главные призы</h2><div class="podium">${podium}</div></section>` : ''}
+      ${podium ? `<section class="card podium-card"><h2>Главные призы</h2><div class="podium">${podium}</div></section>` : ''}
       <section class="card"><h2>Остальные места</h2><table><thead><tr><th>Место</th><th>Приз</th></tr></thead>
       <tbody>${rest.map(({ places: [a,b], title }) => `<tr class="${mine && mine.place >= a && mine.place <= b ? 'mine' : ''}">
         <td>${a === b ? a : `${a}–${b}`}</td><td>${escape(title)}</td></tr>`).join('')}</tbody></table></section>`;
